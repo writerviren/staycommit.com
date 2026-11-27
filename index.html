@@ -688,6 +688,29 @@
                     <input type="checkbox" id="edit-hide-follows" class="rounded text-emerald-600">
                     <label for="edit-hide-follows" class="text-xs text-slate-700 font-medium">Hide my followers & following lists from public profile</label>
                 </div>
+                <div class="mt-6 pt-5 border-t border-slate-100 space-y-3">
+                    <div>
+                        <h4 class="text-sm font-bold text-slate-900">Change Password</h4>
+                        <p class="text-xs text-slate-500 mt-1">Confirm your current password before choosing a new one.</p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Current Password</label>
+                        <input type="password" id="profile-current-password" autocomplete="current-password" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500" placeholder="Enter current password">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">New Password</label>
+                            <input type="password" id="profile-new-password" minlength="8" autocomplete="new-password" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500" placeholder="At least 8 characters">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Confirm New Password</label>
+                            <input type="password" id="profile-confirm-password" minlength="8" autocomplete="new-password" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500" placeholder="Re-enter new password">
+                        </div>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="button" id="change-password-btn" onclick="handleChangePassword()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Update Password</button>
+                    </div>
+                </div>
                 <div class="pt-4 flex justify-end space-x-3">
                     <button type="button" onclick="closeModal('edit-profile-modal')" class="px-4 py-2 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
                     <button type="submit" class="bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-sm cursor-pointer">Save Changes</button>
@@ -770,6 +793,9 @@
                 <div id="auth-password-container">
                     <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password *</label>
                     <input type="password" id="auth-password" minlength="8" autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
+                    <div id="forgot-password-link-wrap" class="text-right mt-2">
+                        <button type="button" onclick="handleForgotPassword()" class="text-xs font-semibold text-emerald-600 hover:underline">Forgot Password?</button>
+                    </div>
                 </div>
 
                 <div id="otp-container" class="hidden space-y-2 bg-emerald-50 p-4 rounded-xl border border-emerald-200">
@@ -785,6 +811,25 @@
                 <div class="text-center pt-2">
                     <button type="button" onclick="toggleAuthMode()" id="auth-toggle-link" class="text-xs font-medium text-emerald-600 hover:underline cursor-pointer">Don't have an account? Sign up</button>
                 </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: SET A NEW PASSWORD AFTER EMAIL RECOVERY -->
+    <div id="password-reset-modal" class="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl">
+            <h3 class="text-xl font-bold text-slate-900">Set a New Password</h3>
+            <p class="text-xs text-slate-500 mt-1 mb-5">Choose a new password for your StayCommit account.</p>
+            <form onsubmit="handlePasswordReset(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-600 mb-1">New Password</label>
+                    <input type="password" id="recovery-new-password" minlength="8" autocomplete="new-password" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500" placeholder="At least 8 characters">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Confirm New Password</label>
+                    <input type="password" id="recovery-confirm-password" minlength="8" autocomplete="new-password" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500" placeholder="Re-enter new password">
+                </div>
+                <button type="submit" id="recovery-submit-btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl text-sm font-semibold">Save New Password</button>
             </form>
         </div>
     </div>
@@ -896,6 +941,8 @@
                 if (event === 'SIGNED_OUT') {
                     currentUser = null;
                     localStorage.removeItem('cc_current_user');
+                } else if (event === 'PASSWORD_RECOVERY') {
+                    document.getElementById('password-reset-modal')?.classList.remove('hidden');
                 }
             });
         }
@@ -1836,6 +1883,7 @@
             document.getElementById('auth-modal-title').innerText = signUp ? 'Create Your Account' : 'Sign In to Stay Commit';
             document.getElementById('auth-submit-btn').innerText = signUp ? 'Send Verification OTP' : 'Sign In';
             document.getElementById('auth-name-field').classList.toggle('hidden', !signUp);
+            document.getElementById('forgot-password-link-wrap').classList.toggle('hidden', signUp);
             document.getElementById('auth-toggle-link').innerText = signUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up";
             document.getElementById('auth-modal').classList.remove('hidden');
             renderDemoAccountPicker(document.getElementById('demo-account-search')?.value || '');
@@ -1975,6 +2023,7 @@
                     }
                     pendingAuthData = { isSignUp: true, email, name };
                     document.getElementById('auth-password-container').classList.add('hidden');
+                    document.getElementById('forgot-password-link-wrap').classList.add('hidden');
                     document.getElementById('otp-container').classList.remove('hidden');
                     document.getElementById('auth-submit-btn').innerText = 'Verify Email & Complete';
                     document.getElementById('auth-otp-input').value = '';
@@ -1998,6 +2047,82 @@
                 submitButton.disabled = false;
                 submitButton.classList.remove('opacity-60');
                 if (document.getElementById('otp-container').classList.contains('hidden')) submitButton.innerText = originalText;
+            }
+        }
+
+        async function handleForgotPassword() {
+            const email = document.getElementById('auth-email').value.trim().toLowerCase();
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                alert('Enter your registered email address first, then select Forgot Password.');
+                document.getElementById('auth-email').focus();
+                return;
+            }
+            try {
+                const redirectTo = `${window.location.origin}${window.location.pathname}`;
+                const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+                if (error) throw error;
+                alert('If an account exists for this email, a password-reset link has been sent. Check your inbox and spam folder.');
+            } catch (error) {
+                console.error('StayCommit password recovery request:', error);
+                alert(error.message || 'Unable to send the password-reset email. Please try again.');
+            }
+        }
+
+        async function handlePasswordReset(event) {
+            event.preventDefault();
+            const password = document.getElementById('recovery-new-password').value;
+            const confirm = document.getElementById('recovery-confirm-password').value;
+            const button = document.getElementById('recovery-submit-btn');
+            if (password.length < 8) { alert('Your new password must contain at least 8 characters.'); return; }
+            if (password !== confirm) { alert('The new passwords do not match.'); return; }
+            button.disabled = true;
+            button.classList.add('opacity-60');
+            try {
+                const { error } = await supabaseClient.auth.updateUser({ password });
+                if (error) throw error;
+                document.getElementById('password-reset-modal').classList.add('hidden');
+                document.getElementById('recovery-new-password').value = '';
+                document.getElementById('recovery-confirm-password').value = '';
+                alert('Your password has been updated. You can now sign in with your new password.');
+                await supabaseClient.auth.signOut();
+                currentUser = null;
+                localStorage.removeItem('cc_current_user');
+                renderAuthNav();
+                openAuthModal(false);
+            } catch (error) {
+                console.error('StayCommit password reset:', error);
+                alert(error.message || 'Unable to update your password. Please request a new reset link.');
+            } finally {
+                button.disabled = false;
+                button.classList.remove('opacity-60');
+            }
+        }
+
+        async function handleChangePassword() {
+            if (!currentUser?.email) { alert('Please sign in again before changing your password.'); return; }
+            const currentPassword = document.getElementById('profile-current-password').value;
+            const newPassword = document.getElementById('profile-new-password').value;
+            const confirmPassword = document.getElementById('profile-confirm-password').value;
+            const button = document.getElementById('change-password-btn');
+            if (!currentPassword) { alert('Enter your current password.'); return; }
+            if (newPassword.length < 8) { alert('Your new password must contain at least 8 characters.'); return; }
+            if (newPassword !== confirmPassword) { alert('The new passwords do not match.'); return; }
+            if (newPassword === currentPassword) { alert('Choose a password different from your current password.'); return; }
+            button.disabled = true;
+            button.classList.add('opacity-60');
+            try {
+                const { error: reauthError } = await supabaseClient.auth.signInWithPassword({ email: currentUser.email, password: currentPassword });
+                if (reauthError) throw new Error('Your current password is incorrect.');
+                const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+                if (error) throw error;
+                ['profile-current-password','profile-new-password','profile-confirm-password'].forEach(id => document.getElementById(id).value = '');
+                alert('Your password has been changed successfully.');
+            } catch (error) {
+                console.error('StayCommit change password:', error);
+                alert(error.message || 'Unable to change your password. Please try again.');
+            } finally {
+                button.disabled = false;
+                button.classList.remove('opacity-60');
             }
         }
 
@@ -3664,6 +3789,7 @@
             document.getElementById('edit-profession').value = currentUser.profession || '';
             document.querySelectorAll('.edit-interest').forEach(cb => cb.checked = (currentUser.interests || []).includes(cb.value));
             document.getElementById('edit-hide-follows').checked = currentUser.hideFollows || false;
+            ['profile-current-password','profile-new-password','profile-confirm-password'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
             const avatarPreview = document.getElementById('edit-avatar-preview');
             const avatarPlaceholder = document.getElementById('edit-avatar-placeholder');
             if (avatarPreview && currentUser.avatar) {
