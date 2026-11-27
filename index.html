@@ -744,11 +744,11 @@
             <div class="space-y-2 mb-4">
                 <button type="button" onclick="handleOAuthLogin('google')" class="w-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 py-2.5 rounded-xl text-xs font-semibold shadow-sm transition flex items-center justify-center space-x-2 cursor-pointer">
                     <span class="font-bold text-red-500 text-sm">G</span>
-                    <span>Continue with Google</span>
+                    <span>Google sign-in (coming soon)</span>
                 </button>
                 <button type="button" onclick="handleOAuthLogin('facebook')" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-xl text-xs font-semibold shadow-sm transition flex items-center justify-center space-x-2 cursor-pointer">
                     <span class="font-bold text-sm">f</span>
-                    <span>Continue with Facebook</span>
+                    <span>Facebook sign-in (coming soon)</span>
                 </button>
             </div>
 
@@ -767,21 +767,15 @@
                     <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Email Address *</label>
                     <input type="email" id="auth-email" required placeholder="alex@example.com" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
                 </div>
-                <details id="demo-account-directory" class="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <summary class="cursor-pointer text-xs font-bold text-emerald-700">Browse all demo accounts <span id="demo-account-count" class="font-semibold text-slate-500"></span></summary>
-                    <p class="mt-2 mb-2 text-[11px] text-slate-500">Select the exact profile you want to sign in as. Duplicate names are shown separately by email and User ID.</p>
-                    <input id="demo-account-search" type="search" oninput="filterDemoAccountPicker(this.value)" placeholder="Search by name or email..." class="w-full mb-2 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-emerald-500">
-                    <div id="demo-account-picker-list" class="max-h-44 overflow-y-auto space-y-1"></div>
-                </details>
                 <div id="auth-password-container">
                     <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password *</label>
-                    <input type="password" id="auth-password" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
+                    <input type="password" id="auth-password" minlength="8" autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-emerald-500">
                 </div>
 
                 <div id="otp-container" class="hidden space-y-2 bg-emerald-50 p-4 rounded-xl border border-emerald-200">
                     <label class="block text-xs font-bold uppercase text-emerald-900 mb-1">Enter 6-digit OTP sent to email</label>
                     <input type="text" id="auth-otp-input" placeholder="123456" maxlength="6" class="w-full px-4 py-2.5 rounded-xl border border-emerald-300 text-sm bg-white focus:outline-none text-center font-bold tracking-widest text-emerald-800">
-                    <p class="text-[11px] text-emerald-700 text-center">Mock OTP: enter any 6 digits (e.g. 999999)</p>
+                    <p class="text-[11px] text-emerald-700 text-center">Check your inbox for the 6-digit verification code from StayCommit.</p>
                 </div>
 
                 <div class="pt-2">
@@ -794,6 +788,9 @@
             </form>
         </div>
     </div>
+
+    <!-- Supabase JavaScript client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <!-- JavaScript Application Logic -->
     <script>
@@ -815,7 +812,7 @@
             if (!alreadyPresent) users.push({ ...preset });
         });
 
-        let currentUser = JSON.parse(localStorage.getItem('cc_current_user')) || users[0];
+        let currentUser = null; // A real Supabase session is required; demo accounts are not real logins.
 
         // Demo accounts are retained, but demo-created pods are no longer seeded.
         // Existing demo-created resolutions are removed by purgeDemoUserResolutions().
@@ -841,7 +838,78 @@
             "Small disciplines repeated with consistency every day lead to great achievements gained slowly over time."
         ];
 
-        document.addEventListener('DOMContentLoaded', () => {
+        // StayCommit Supabase configuration. The publishable key is intended for browser use;
+        // database access is protected by Supabase Row Level Security policies.
+        const SUPABASE_URL = 'https://hfvfjbxbdctziludbmsm.supabase.co';
+        const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uXEt3S4YgWBMBOl8UdKLhg_widk-AJq';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+        function mapSupabaseUser(authUser, profile = null) {
+            const metadata = authUser.user_metadata || {};
+            const fullName = profile?.full_name || metadata.full_name || metadata.name || (authUser.email || '').split('@')[0];
+            return {
+                id: authUser.id,
+                name: fullName,
+                full_name: fullName,
+                username: profile?.username || metadata.username || '',
+                email: authUser.email || '',
+                avatar: profile?.avatar_url || metadata.avatar_url || '',
+                bio: profile?.bio || '',
+                joinedDate: new Date(authUser.created_at || Date.now()).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+                following: [],
+                hideFollows: false
+            };
+        }
+
+        async function setCurrentUserFromSession(session) {
+            if (!session?.user) {
+                currentUser = null;
+                localStorage.removeItem('cc_current_user');
+                return;
+            }
+            const authUser = session.user;
+            let profile = null;
+            const { data, error } = await supabaseClient
+                .from('profiles')
+                .select('id, username, full_name, avatar_url, bio, created_at')
+                .eq('id', authUser.id)
+                .maybeSingle();
+            if (error) console.warn('StayCommit profile lookup:', error.message);
+            profile = data || null;
+            if (!profile) {
+                const fullName = authUser.user_metadata?.full_name || authUser.user_metadata?.name || (authUser.email || '').split('@')[0];
+                const { error: insertError } = await supabaseClient.from('profiles').insert({ id: authUser.id, full_name: fullName });
+                if (insertError && insertError.code !== '23505') console.warn('StayCommit profile creation:', insertError.message);
+            }
+            currentUser = mapSupabaseUser(authUser, profile);
+            if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
+            else users = users.map(u => String(u.id) === String(currentUser.id) ? { ...u, ...currentUser } : u);
+            localStorage.setItem('cc_current_user', JSON.stringify(currentUser));
+            localStorage.setItem('cc_users', JSON.stringify(users));
+        }
+
+        async function restoreSupabaseSession() {
+            const { data, error } = await supabaseClient.auth.getSession();
+            if (error) console.warn('StayCommit session restore:', error.message);
+            await setCurrentUserFromSession(data?.session || null);
+            supabaseClient.auth.onAuthStateChange((event, session) => {
+                if (event === 'SIGNED_OUT') {
+                    currentUser = null;
+                    localStorage.removeItem('cc_current_user');
+                }
+            });
+        }
+
+        async function ensureSupabaseProfile(authUser, fullName) {
+            const { error } = await supabaseClient.from('profiles').upsert({
+                id: authUser.id,
+                full_name: fullName || (authUser.email || '').split('@')[0]
+            }, { onConflict: 'id' });
+            if (error) throw error;
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await restoreSupabaseSession();
             ensureDemoAccountRegistry();
             purgeDemoUserResolutions();
             seedBuiltInDemoPods();
@@ -1763,6 +1831,8 @@
             pendingAuthData = null;
             document.getElementById('otp-container').classList.add('hidden');
             document.getElementById('auth-password-container').classList.remove('hidden');
+            document.getElementById('auth-password').value = '';
+            document.getElementById('auth-otp-input').value = '';
             document.getElementById('auth-modal-title').innerText = signUp ? 'Create Your Account' : 'Sign In to Stay Commit';
             document.getElementById('auth-submit-btn').innerText = signUp ? 'Send Verification OTP' : 'Sign In';
             document.getElementById('auth-name-field').classList.toggle('hidden', !signUp);
@@ -1844,80 +1914,91 @@
         }
 
         function handleOAuthLogin(provider) {
-            const presetEmail = provider === 'google' ? 'sophia@gmail.com' : 'marcus@facebook.com';
-            const existing = users.find(u => String(u.email || '').toLowerCase() === presetEmail);
-            if (!existing) { alert('This demo account is unavailable. Please use email sign-in.'); return; }
-            currentUser = existing;
-            saveToStorage();
-            closeModal('auth-modal');
-            renderAuthNav();
-            alert(`Successfully signed in with ${provider.toUpperCase()}!`);
-            switchView('home');
+            alert(`${provider.toUpperCase()} sign-in is not connected yet. Please use email and password for now.`);
         }
 
-        function handleAuthSubmit(e) {
+        async function handleAuthSubmit(e) {
             e.preventDefault();
             const email = document.getElementById('auth-email').value.trim().toLowerCase();
             const name = document.getElementById('auth-name').value.trim();
+            const password = document.getElementById('auth-password').value;
             const otpContainer = document.getElementById('otp-container');
+            const submitButton = document.getElementById('auth-submit-btn');
+            const originalText = submitButton.innerText;
+            submitButton.disabled = true;
+            submitButton.classList.add('opacity-60');
 
-            if (!otpContainer.classList.contains('hidden')) {
-                const otpVal = document.getElementById('auth-otp-input').value.trim();
-                if (!/^\d{6}$/.test(otpVal)) { alert('Please enter a valid 6-digit OTP.'); return; }
+            try {
+                if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Please enter a valid email address.');
 
-                let isNewUser = false;
-                if (pendingAuthData.isSignUp) {
-                    // Recheck at verification time to prevent duplicate email accounts.
-                    const duplicate = users.find(u => String(u.email || '').toLowerCase() === pendingAuthData.newUser.email.toLowerCase());
-                    if (duplicate) { alert('An account with this email already exists. Please sign in instead.'); openAuthModal(false); return; }
-                    users.push(pendingAuthData.newUser);
-                    currentUser = pendingAuthData.newUser;
-                    isNewUser = true;
-                } else {
-                    const verifiedUser = users.find(u => String(u.email || '').toLowerCase() === pendingAuthData.email.toLowerCase());
-                    if (!verifiedUser) { alert('No account exists with this email. Please check the address or sign up.'); openAuthModal(false); return; }
-                    currentUser = verifiedUser;
+                if (!otpContainer.classList.contains('hidden')) {
+                    const otpVal = document.getElementById('auth-otp-input').value.trim();
+                    if (!/^\d{6}$/.test(otpVal)) throw new Error('Please enter the 6-digit code sent to your email.');
+                    if (!pendingAuthData?.isSignUp) throw new Error('Your verification session has expired. Please sign up again.');
+                    const { data, error } = await supabaseClient.auth.verifyOtp({ email, token: otpVal, type: 'signup' });
+                    if (error) throw error;
+                    if (!data.user) throw new Error('Email verified, but no user session was returned. Please sign in.');
+                    await ensureSupabaseProfile(data.user, pendingAuthData.name);
+                    const { data: profileData } = await supabaseClient.from('profiles').select('id, username, full_name, avatar_url, bio, created_at').eq('id', data.user.id).maybeSingle();
+                    currentUser = mapSupabaseUser(data.user, profileData || { full_name: pendingAuthData.name });
+                    if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
+                    saveToStorage();
+                    pendingAuthData = null;
+                    closeModal('auth-modal');
+                    renderAuthNav();
+                    switchView('home');
+                    triggerFirstLoginPopup();
+                    alert('Your email has been verified. Your StayCommit account is ready.');
+                    return;
                 }
 
+                if (isSignUpMode) {
+                    if (!name) throw new Error('Please enter your full name.');
+                    if (password.length < 8) throw new Error('Your password must contain at least 8 characters.');
+                    const { data, error } = await supabaseClient.auth.signUp({
+                        email,
+                        password,
+                        options: { data: { full_name: name } }
+                    });
+                    if (error) throw error;
+                    if (data.session) {
+                        await ensureSupabaseProfile(data.user, name);
+                        currentUser = mapSupabaseUser(data.user, { full_name: name });
+                        if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
+                        saveToStorage();
+                        closeModal('auth-modal');
+                        renderAuthNav();
+                        switchView('home');
+                        triggerFirstLoginPopup();
+                        alert('Your StayCommit account has been created.');
+                        return;
+                    }
+                    pendingAuthData = { isSignUp: true, email, name };
+                    document.getElementById('auth-password-container').classList.add('hidden');
+                    document.getElementById('otp-container').classList.remove('hidden');
+                    document.getElementById('auth-submit-btn').innerText = 'Verify Email & Complete';
+                    document.getElementById('auth-otp-input').value = '';
+                    alert(`A 6-digit verification code has been sent to ${email}. Check your inbox and enter the code here.`);
+                    return;
+                }
+
+                if (password.length < 1) throw new Error('Please enter your password.');
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                if (error) throw error;
+                await setCurrentUserFromSession(data.session);
                 saveToStorage();
                 closeModal('auth-modal');
                 renderAuthNav();
-                alert('OTP Verified Successfully! Welcome to Stay Commit.');
                 switchView('home');
-                if (isNewUser) triggerFirstLoginPopup();
-                return;
+                alert('Successfully signed in to StayCommit.');
+            } catch (error) {
+                console.error('StayCommit authentication error:', error);
+                alert(error.message || 'Authentication failed. Please try again.');
+            } finally {
+                submitButton.disabled = false;
+                submitButton.classList.remove('opacity-60');
+                if (document.getElementById('otp-container').classList.contains('hidden')) submitButton.innerText = originalText;
             }
-
-            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                alert('Please enter a valid email address.');
-                return;
-            }
-
-            if (isSignUpMode) {
-                if (!name) { alert('Please enter your full name.'); return; }
-                if (users.some(u => String(u.email || '').toLowerCase() === email)) {
-                    alert('An account with this email already exists. Please sign in instead.');
-                    return;
-                }
-                const newUser = {
-                    id: 'user_' + Date.now(), name, email,
-                    joinedDate: 'November 2026', city: 'New York', country: 'USA', age: 30,
-                    gender: 'Other', profession: 'Maker', avatar: '', following: [], hideFollows: false
-                };
-                pendingAuthData = { isSignUp: true, newUser };
-            } else {
-                const found = users.find(u => String(u.email || '').toLowerCase() === email);
-                if (!found) {
-                    alert('No demo account exists with this email. Check the address or choose Sign Up to create a new account.');
-                    return;
-                }
-                pendingAuthData = { isSignUp: false, email: found.email };
-            }
-
-            document.getElementById('auth-password-container').classList.add('hidden');
-            otpContainer.classList.remove('hidden');
-            document.getElementById('auth-submit-btn').innerText = 'Verify OTP & Complete';
-            alert(`OTP sent to ${email}. (Mock: enter any 6 digits).`);
         }
 
         function triggerFirstLoginPopup() {
@@ -1935,8 +2016,11 @@
             closeModal('first-login-modal');
         }
 
-        function logout() {
+        async function logout() {
+            const { error } = await supabaseClient.auth.signOut();
+            if (error) { alert(`Unable to sign out: ${error.message}`); return; }
             currentUser = null;
+            localStorage.removeItem('cc_current_user');
             saveToStorage();
             renderAuthNav();
             switchView('explore');
