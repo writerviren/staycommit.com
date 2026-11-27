@@ -889,6 +889,17 @@
         const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uXEt3S4YgWBMBOl8UdKLhg_widk-AJq';
         const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
+        // Register the auth listener immediately after client creation. Recovery links can
+        // be processed during Supabase initialization, before DOMContentLoaded runs.
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT') {
+                currentUser = null;
+                localStorage.removeItem('cc_current_user');
+            } else if (event === 'PASSWORD_RECOVERY') {
+                document.getElementById('password-reset-modal')?.classList.remove('hidden');
+            }
+        });
+
         function mapSupabaseUser(authUser, profile = null) {
             const metadata = authUser.user_metadata || {};
             const fullName = profile?.full_name || metadata.full_name || metadata.name || (authUser.email || '').split('@')[0];
@@ -937,14 +948,6 @@
             const { data, error } = await supabaseClient.auth.getSession();
             if (error) console.warn('StayCommit session restore:', error.message);
             await setCurrentUserFromSession(data?.session || null);
-            supabaseClient.auth.onAuthStateChange((event, session) => {
-                if (event === 'SIGNED_OUT') {
-                    currentUser = null;
-                    localStorage.removeItem('cc_current_user');
-                } else if (event === 'PASSWORD_RECOVERY') {
-                    document.getElementById('password-reset-modal')?.classList.remove('hidden');
-                }
-            });
         }
 
         async function ensureSupabaseProfile(authUser, fullName) {
