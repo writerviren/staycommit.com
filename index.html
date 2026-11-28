@@ -2475,63 +2475,108 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
         function handleSearchFilter() { renderExploreFeed(); }
 
-        function handleCreateResolution(e) {
+        async function handleCreateResolution(e) {
             e.preventDefault();
             if (!currentUser) { openAuthModal(false); return; }
 
+            const form = document.getElementById('create-resolution-form');
+            const submitButton = form.querySelector('button[type="submit"]');
+            if (submitButton.disabled) return;
+            const originalButtonText = submitButton.textContent;
+            submitButton.disabled = true;
+            submitButton.textContent = 'Creating...';
+
             const coverFileInput = document.getElementById('res-cover-file');
-            handleImageUpload(coverFileInput, function(coverBase64) {
-                const todayStr = new Date().toISOString().split('T')[0];
-                const newResId = 'res_' + Date.now();
+            handleImageUpload(coverFileInput, async function(coverBase64) {
                 const freq = document.getElementById('res-frequency').value;
                 const emailRem = document.getElementById('res-email-reminders').checked;
-                const titleVal = document.getElementById('res-title').value;
+                const titleVal = document.getElementById('res-title').value.trim();
+                const categoryVal = document.getElementById('res-category').value;
+                const descriptionVal = document.getElementById('res-description').value.trim();
+                const startDateVal = document.getElementById('res-start').value;
+                const deadlineVal = document.getElementById('res-deadline').value;
+                const startingMetricVal = document.getElementById('res-start-metric').value.trim() || 'N/A';
+                const targetMetricVal = document.getElementById('res-target-metric').value.trim() || 'N/A';
+                const personalWhyVal = document.getElementById('res-why').value.trim();
+                const participantLimitVal = parseInt(document.getElementById('res-limit').value, 10);
 
-                const newRes = {
-                    id: newResId,
-                    creatorId: currentUser.id,
-                    creatorName: currentUser.name,
-                    title: titleVal,
-                    category: document.getElementById('res-category').value,
-                    description: document.getElementById('res-description').value,
-                    startDate: document.getElementById('res-start').value,
-                    deadline: document.getElementById('res-deadline').value,
-                    reportingFrequency: freq,
-                    emailReminders: emailRem,
-                    startingMetric: document.getElementById('res-start-metric').value || 'N/A',
-                    targetMetric: document.getElementById('res-target-metric').value || 'N/A',
-                    personalWhy: document.getElementById('res-why').value,
-                    coverImage: coverBase64 || getResolutionCoverImage(document.getElementById('res-category').value, titleVal, newResId),
-                    participantLimit: parseInt(document.getElementById('res-limit').value),
-                    participants: [currentUser.id],
-                    participantJoinDates: { [currentUser.id]: todayStr },
-                    participantStatuses: { [currentUser.id]: 'ongoing' },
-                    participantFrequencies: { [currentUser.id]: freq },
-                    participantReminders: { [currentUser.id]: emailRem },
-                    participantPrivateNotes: {},
-                    participantHistoricalSnapshots: {},
-                    blockedUsers: [],
-                    status: 'ongoing',
-                    isHidden: false,
-                    isPodHiddenOnly: false,
-                    createdAt: new Date().toISOString(),
-                    updates: [],
-                    comments: []
-                };
+                try {
+                    const coverValue = coverBase64 || getResolutionCoverImage(categoryVal, titleVal, 'pending-cover');
+                    const { data: newResId, error: createError } = await supabaseClient.rpc('create_pod_with_creator', {
+                        p_title: titleVal,
+                        p_category: categoryVal,
+                        p_description: descriptionVal,
+                        p_cover_url: coverValue,
+                        p_target: targetMetricVal,
+                        p_start_date: startDateVal || null,
+                        p_end_date: deadlineVal || null,
+                        p_update_frequency: freq,
+                        p_visibility: 'public',
+                        p_participant_limit: participantLimitVal,
+                        p_personal_why: personalWhyVal,
+                        p_starting_metric: startingMetricVal,
+                        p_target_metric: targetMetricVal,
+                        p_email_reminders: emailRem
+                    });
 
-                resolutions.unshift(newRes);
+                    if (createError) throw createError;
+                    if (!newResId) throw new Error('The database did not return the new pod ID.');
 
-                const selectedPeers = document.querySelectorAll('input[name="invite-peer"]:checked');
-                selectedPeers.forEach(chk => {
-                    const peerId = chk.value;
-                    addNotification(peerId, 'Resolution Invitation', `${currentUser.name} invited you to join their new resolution "${newRes.title}".`, newResId);
-                });
+                    const todayStr = new Date().toISOString().split('T')[0];
+                    const isPrivatePod = participantLimitVal === 1;
+                    const newRes = {
+                        id: newResId,
+                        creatorId: currentUser.id,
+                        creatorName: currentUser.name,
+                        title: titleVal,
+                        category: categoryVal,
+                        description: descriptionVal,
+                        startDate: startDateVal,
+                        deadline: deadlineVal,
+                        reportingFrequency: freq,
+                        emailReminders: emailRem,
+                        startingMetric: startingMetricVal,
+                        targetMetric: targetMetricVal,
+                        personalWhy: personalWhyVal,
+                        coverImage: coverValue,
+                        participantLimit: participantLimitVal,
+                        participants: [currentUser.id],
+                        participantJoinDates: { [currentUser.id]: todayStr },
+                        participantStatuses: { [currentUser.id]: 'ongoing' },
+                        participantFrequencies: { [currentUser.id]: freq },
+                        participantReminders: { [currentUser.id]: emailRem },
+                        participantPrivateNotes: {},
+                        participantHistoricalSnapshots: {},
+                        blockedUsers: [],
+                        status: 'ongoing',
+                        isHidden: isPrivatePod,
+                        isPodHiddenOnly: false,
+                        createdAt: new Date().toISOString(),
+                        updates: [],
+                        comments: []
+                    };
 
-                saveToStorage();
-                closeModal('create-resolution-modal');
-                document.getElementById('create-resolution-form').reset();
-                
-                triggerGoalCreatedShareModal(newResId, titleVal);
+                    resolutions.unshift(newRes);
+
+                    // Invitations remain in the existing local notification flow until
+                    // the secure cloud notification workflow is implemented.
+                    const selectedPeers = document.querySelectorAll('input[name="invite-peer"]:checked');
+                    selectedPeers.forEach(chk => {
+                        const peerId = chk.value;
+                        addNotification(peerId, 'Resolution Invitation', `${currentUser.name} invited you to join their new resolution "${newRes.title}".`, newResId);
+                    });
+
+                    saveToStorage();
+                    closeModal('create-resolution-modal');
+                    form.reset();
+                    triggerGoalCreatedShareModal(newResId, titleVal);
+                } catch (error) {
+                    console.error('Pod creation failed:', error);
+                    alert('Your pod could not be created in the database. No local pod was added. Please try again.\n\n' + (error.message || 'Unknown error'));
+                } finally {
+                    submitButton.disabled = false;
+                    submitButton.textContent = originalButtonText;
+                }
             }, 1200, 1200, 0.8);
         }
 
