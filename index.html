@@ -916,9 +916,15 @@
                 email: authUser.email || '',
                 avatar: profile?.avatar_url || metadata.avatar_url || '',
                 bio: profile?.bio || '',
+                city: profile?.city || '',
+                country: profile?.country || '',
+                age: profile?.age ?? '',
+                gender: profile?.gender || '',
+                profession: profile?.profession || '',
+                interests: Array.isArray(profile?.interests) ? profile.interests : [],
                 joinedDate: new Date(authUser.created_at || Date.now()).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
                 following: [],
-                hideFollows: false
+                hideFollows: profile?.hide_follows ?? false
             };
         }
 
@@ -932,7 +938,7 @@
             let profile = null;
             const { data, error } = await supabaseClient
                 .from('profiles')
-                .select('id, username, full_name, avatar_url, bio, created_at')
+                .select('id, username, full_name, avatar_url, bio, city, country, age, gender, profession, interests, hide_follows, created_at')
                 .eq('id', authUser.id)
                 .maybeSingle();
             if (error) console.warn('StayCommit profile lookup:', error.message);
@@ -1999,7 +2005,7 @@
                     if (error) throw error;
                     if (!data.user) throw new Error('Email verified, but no user session was returned. Please sign in.');
                     await ensureSupabaseProfile(data.user, pendingAuthData.name);
-                    const { data: profileData } = await supabaseClient.from('profiles').select('id, username, full_name, avatar_url, bio, created_at').eq('id', data.user.id).maybeSingle();
+                    const { data: profileData } = await supabaseClient.from('profiles').select('id, username, full_name, avatar_url, bio, city, country, age, gender, profession, interests, hide_follows, created_at').eq('id', data.user.id).maybeSingle();
                     currentUser = mapSupabaseUser(data.user, profileData || { full_name: pendingAuthData.name });
                     if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
                     saveToStorage();
@@ -3820,24 +3826,46 @@
             openModal('edit-profile-modal');
         }
 
-        function handleSaveProfile(e) {
+        async function handleSaveProfile(e) {
             e.preventDefault();
+            if (!currentUser?.id) { alert('Please sign in again before saving your profile.'); return; }
+
+            const form = e.currentTarget;
+            const submitButton = form?.querySelector('button[type="submit"]');
+            const originalButtonText = submitButton?.innerText || '';
             const avatarFileInput = document.getElementById('edit-avatar-file');
             const avatarBase64 = window.pendingCroppedAvatar || '';
-            {
-                currentUser.name = document.getElementById('edit-name').value;
-                currentUser.city = document.getElementById('edit-city').value;
-                currentUser.country = document.getElementById('edit-country').value;
-                currentUser.age = document.getElementById('edit-age').value;
-                currentUser.gender = document.getElementById('edit-gender').value;
-                currentUser.profession = document.getElementById('edit-profession').value;
-                currentUser.interests = Array.from(document.querySelectorAll('.edit-interest:checked')).map(cb => cb.value);
-                if (avatarBase64) currentUser.avatar = avatarBase64;
-                currentUser.hideFollows = document.getElementById('edit-hide-follows').checked;
+            const updatedProfile = {
+                full_name: document.getElementById('edit-name').value.trim(),
+                city: document.getElementById('edit-city').value.trim() || null,
+                country: document.getElementById('edit-country').value.trim() || null,
+                age: document.getElementById('edit-age').value ? parseInt(document.getElementById('edit-age').value, 10) : null,
+                gender: document.getElementById('edit-gender').value || null,
+                profession: document.getElementById('edit-profession').value.trim() || null,
+                interests: Array.from(document.querySelectorAll('.edit-interest:checked')).map(cb => cb.value),
+                hide_follows: document.getElementById('edit-hide-follows').checked
+            };
+            if (avatarBase64) updatedProfile.avatar_url = avatarBase64;
 
-                const idx = users.findIndex(u => u.id === currentUser.id);
-                if (idx > -1) users[idx] = currentUser;
+            if (!updatedProfile.full_name) { alert('Please enter your name.'); return; }
+            if (updatedProfile.age !== null && (!Number.isInteger(updatedProfile.age) || updatedProfile.age < 1 || updatedProfile.age > 120)) {
+                alert('Please enter a valid age.'); return;
+            }
 
+            if (submitButton) { submitButton.disabled = true; submitButton.classList.add('opacity-60'); submitButton.innerText = 'Saving...'; }
+            try {
+                const { data, error } = await supabaseClient
+                    .from('profiles')
+                    .update(updatedProfile)
+                    .eq('id', currentUser.id)
+                    .select('id, username, full_name, avatar_url, bio, city, country, age, gender, profession, interests, hide_follows, created_at')
+                    .single();
+                if (error) throw error;
+                const mappedProfile = mapSupabaseUser({ id: currentUser.id, email: currentUser.email, created_at: currentUser.created_at }, data);
+                currentUser = { ...currentUser, ...mappedProfile, joinedDate: currentUser.joinedDate, following: currentUser.following || [] };
+                const idx = users.findIndex(u => String(u.id) === String(currentUser.id));
+                if (idx > -1) users[idx] = { ...users[idx], ...currentUser };
+                else users.push(currentUser);
                 saveToStorage();
                 closeModal('edit-profile-modal');
                 renderAuthNav();
@@ -3845,6 +3873,11 @@
                 window.pendingCroppedAvatar = '';
                 if (avatarFileInput) avatarFileInput.value = '';
                 alert('Profile updated successfully!');
+            } catch (error) {
+                console.error('StayCommit profile save error:', error);
+                alert(error.message || 'Your profile could not be saved. Please try again.');
+            } finally {
+                if (submitButton) { submitButton.disabled = false; submitButton.classList.remove('opacity-60'); submitButton.innerText = originalButtonText; }
             }
         }
 
