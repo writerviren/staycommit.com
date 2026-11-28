@@ -30,6 +30,18 @@
         #primary-app-nav .app-tab[aria-current="page"] { background-color:#059669 !important; color:#fff !important; box-shadow:0 1px 2px rgba(0,0,0,.08) !important; }
         #primary-app-nav .app-tab[aria-current="false"] { background-color:transparent !important; color:#475569 !important; box-shadow:none !important; }
 @media(max-width:640px){.progress-report-table thead{display:none}.progress-report-table,.progress-report-table tbody{display:block;width:100%}.progress-report-table tr.hidden{display:none!important}.progress-report-table tr{display:block;margin:0 0 12px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}.progress-report-table td{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;padding:8px 0;border-bottom:1px solid #f1f5f9;text-align:right}.progress-report-table td:last-child{border-bottom:0}.progress-report-table td:before{content:attr(data-label);color:#64748b;font-size:11px;font-weight:700;text-align:left;flex:0 0 38%}.progress-report-table td[data-label="Participant"]{display:block;text-align:left}.progress-report-table td[data-label="Participant"]:before{display:block;margin-bottom:6px}#resolution-detail-container .overflow-x-auto{overflow:visible}}
+/* Edit Profile modal: keep the overlay fixed and scroll only the modal panel. */
+#edit-profile-modal { overflow: hidden !important; }
+#edit-profile-modal > div {
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 0;
+  margin-bottom: 0;
+  scrollbar-gutter: stable;
+}
+body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 @media(max-width:640px){
   #top-notification-banner{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:10px 12px;font-size:11px;line-height:1.45}
   #top-notification-banner>span{flex:1 1 100%;text-align:center}
@@ -521,7 +533,7 @@
 
     <!-- MODAL: JOIN RESOLUTION -->
     <div id="join-resolution-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4 overflow-y-auto">
-        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative my-8">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative">
             <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
                 <div>
                     <h3 id="join-modal-header-title" class="text-xl font-bold text-slate-900">Join Accountability Pod</h3>
@@ -612,7 +624,7 @@
     </div>
 
     <!-- MODAL: EDIT PROFILE -->
-    <div id="edit-profile-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4 overflow-y-auto">
+    <div id="edit-profile-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4 overflow-hidden">
         <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative my-8">
             <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
                 <div>
