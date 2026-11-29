@@ -3670,81 +3670,113 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             openModal('join-resolution-modal');
         }
 
-        function handleConfirmJoinResolution(e) {
+        async function handleConfirmJoinResolution(e) {
             e.preventDefault();
-            const resId = document.getElementById('join-target-res-id').value;
-            const startM = document.getElementById('join-start-metric').value;
-            const targetM = document.getElementById('join-target-metric').value;
-            const freq = document.getElementById('join-frequency').value;
-            const emailRem = document.getElementById('join-email-reminders').checked;
-            const whyVal = document.getElementById('join-personal-why').value;
-            const descriptionVal = document.getElementById('join-goal-description').value;
+            const form = e.target;
+            const submitButton = form.querySelector('button[type="submit"]');
+            if (submitButton.disabled) return;
+            submitButton.disabled = true;
+            const originalButtonText = submitButton.textContent;
+            submitButton.textContent = 'Joining...';
 
-            const res = resolutions.find(r => r.id === resId);
-            if (!res) return;
+            try {
+                const resId = document.getElementById('join-target-res-id').value;
+                const startM = document.getElementById('join-start-metric').value.trim();
+                const targetM = document.getElementById('join-target-metric').value.trim();
+                const freq = document.getElementById('join-frequency').value;
+                const emailRem = document.getElementById('join-email-reminders').checked;
+                const whyVal = document.getElementById('join-personal-why').value.trim();
+                const descriptionVal = document.getElementById('join-goal-description').value.trim();
+                const res = resolutions.find(r => String(r.id) === String(resId));
+                if (!res) throw new Error('This pod could not be found in the current app data.');
+                if (!currentUser) throw new Error('Please sign in again to join this pod.');
 
-            const everJoined = (res.participantHistoricalSnapshots && res.participantHistoricalSnapshots[currentUser.id]) || (res.participantJoinDates && res.participantJoinDates[currentUser.id]);
-            if (everJoined) {
-                alert('You have already joined and left this pod once. Re-joining is permanently disabled.');
+                const everJoined = (res.participantHistoricalSnapshots && res.participantHistoricalSnapshots[currentUser.id]) || (res.participantJoinDates && res.participantJoinDates[currentUser.id]);
+                if (everJoined) throw new Error('You have already joined and left this pod once. Re-joining is permanently disabled.');
+                if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(resId))) {
+                    throw new Error('This pod is not linked to a cloud database ID yet, so joining cannot be safely saved.');
+                }
+
+                const { data: joinResult, error: joinError } = await supabaseClient.rpc('join_pod', {
+                    p_pod_id: resId,
+                    p_personal_why: whyVal,
+                    p_private_note: null,
+                    p_starting_metric: startM,
+                    p_target_metric: targetM,
+                    p_update_frequency: freq,
+                    p_email_reminders: emailRem,
+                    p_goal_description: descriptionVal
+                });
+                if (joinError) throw joinError;
+                if (!joinResult || joinResult.success !== true) throw new Error(joinResult?.message || 'The database did not confirm joining this pod.');
+
+                const todayStr = new Date().toISOString().split('T')[0];
+                if (!Array.isArray(res.participants)) res.participants = [];
+                if (!res.participants.includes(currentUser.id)) res.participants.push(currentUser.id);
+                if (!res.participantJoinDates) res.participantJoinDates = {};
+                res.participantJoinDates[currentUser.id] = todayStr;
+                if (!res.participantStatuses) res.participantStatuses = {};
+                res.participantStatuses[currentUser.id] = 'ongoing';
+                if (!res.participantFrequencies) res.participantFrequencies = {};
+                res.participantFrequencies[currentUser.id] = freq;
+                if (!res.participantReminders) res.participantReminders = {};
+                res.participantReminders[currentUser.id] = emailRem;
+                if (!res.participantStartingMetrics) res.participantStartingMetrics = {};
+                res.participantStartingMetrics[currentUser.id] = startM;
+                if (!res.participantTargetMetrics) res.participantTargetMetrics = {};
+                res.participantTargetMetrics[currentUser.id] = targetM;
+                if (!res.participantWhys) res.participantWhys = {};
+                res.participantWhys[currentUser.id] = whyVal;
+                if (!res.participantDescriptions) res.participantDescriptions = {};
+                res.participantDescriptions[currentUser.id] = descriptionVal;
+                if (!res.participantHistoricalSnapshots) res.participantHistoricalSnapshots = {};
+                res.participantHistoricalSnapshots[currentUser.id] = {
+                    id: res.id, title: res.title, category: res.category,
+                    description: res.description, deadline: res.deadline,
+                    coverImage: res.coverImage, status: 'ongoing'
+                };
+
+                addNotification(res.creatorId, 'New Pod Member', `${currentUser.name} joined your resolution "${res.title}" with custom reporting frequency.`, res.id);
+                saveToStorage();
                 closeModal('join-resolution-modal');
-                return;
+                renderResolutionDetail(resId);
+                alert('Successfully joined the accountability pod with your reporting schedule & calendar tracker!');
+                triggerGoalCreatedShareModal(resId, res.title, true);
+            } catch (error) {
+                console.error('Joining pod failed:', error);
+                alert('You could not join this pod. ' + (error.message || 'Please try again.'));
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = originalButtonText;
             }
-
-            const todayStr = new Date().toISOString().split('T')[0];
-            res.participants.push(currentUser.id);
-            if (!res.participantJoinDates) res.participantJoinDates = {};
-            res.participantJoinDates[currentUser.id] = todayStr;
-            if (!res.participantStatuses) res.participantStatuses = {};
-            res.participantStatuses[currentUser.id] = 'ongoing';
-
-            if (!res.participantFrequencies) res.participantFrequencies = {};
-            res.participantFrequencies[currentUser.id] = freq;
-            if (!res.participantReminders) res.participantReminders = {};
-            res.participantReminders[currentUser.id] = emailRem;
-
-            if (!res.participantStartingMetrics) res.participantStartingMetrics = {};
-            res.participantStartingMetrics[currentUser.id] = startM;
-            if (!res.participantTargetMetrics) res.participantTargetMetrics = {};
-            res.participantTargetMetrics[currentUser.id] = targetM;
-            if (!res.participantWhys) res.participantWhys = {};
-            res.participantWhys[currentUser.id] = whyVal;
-            if (!res.participantDescriptions) res.participantDescriptions = {};
-            res.participantDescriptions[currentUser.id] = descriptionVal;
-
-            if (!res.participantHistoricalSnapshots) res.participantHistoricalSnapshots = {};
-            res.participantHistoricalSnapshots[currentUser.id] = {
-                id: res.id,
-                title: res.title,
-                category: res.category,
-                description: res.description,
-                deadline: res.deadline,
-                coverImage: res.coverImage,
-                status: 'ongoing'
-            };
-
-            addNotification(res.creatorId, 'New Pod Member', `${currentUser.name} joined your resolution "${res.title}" with custom reporting frequency.`, res.id);
-            
-            saveToStorage();
-            closeModal('join-resolution-modal');
-            renderResolutionDetail(resId);
-            alert('Successfully joined the accountability pod with your reporting schedule & calendar tracker!');
-            triggerGoalCreatedShareModal(resId, res.title, true);
         }
 
-        function leaveResolution(resId) {
+        async function leaveResolution(resId) {
             if (!currentUser) return;
-            const res = resolutions.find(r => r.id === resId);
+            const res = resolutions.find(r => String(r.id) === String(resId));
             if (!res) return;
             if (res.creatorId === currentUser.id) {
                 alert('The creator cannot leave their own resolution.');
                 return;
             }
             if (!confirm('Are you sure you want to leave this accountability pod? Note: You will not be allowed to rejoin this pod once left.')) return;
-
-            res.participants = res.participants.filter(id => id !== currentUser.id);
-            saveToStorage();
-            renderResolutionDetail(resId);
-            alert('You have left the pod permanently.');
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(resId))) {
+                alert('This pod is not linked to a cloud database ID yet, so leaving cannot be safely saved.');
+                return;
+            }
+            try {
+                const { data: leaveResult, error: leaveError } = await supabaseClient.rpc('leave_pod', { p_pod_id: resId });
+                if (leaveError) throw leaveError;
+                if (!leaveResult || leaveResult.success !== true) throw new Error(leaveResult?.message || 'The database did not confirm leaving this pod.');
+                res.participants = (res.participants || []).filter(id => id !== currentUser.id);
+                if (res.participantStatuses) res.participantStatuses[currentUser.id] = 'left';
+                saveToStorage();
+                renderResolutionDetail(resId);
+                alert('You have left the pod permanently.');
+            } catch (error) {
+                console.error('Leaving pod failed:', error);
+                alert('You could not leave this pod. ' + (error.message || 'Please try again.'));
+            }
         }
 
         function blockMember(resId, targetUserId) {
