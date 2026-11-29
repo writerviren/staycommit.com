@@ -994,6 +994,11 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             renderDemoAccountPicker();
             migrateResolutionCovers();
             migrateResolutionText();
+            // Load real pods and membership records from Supabase before the first feed render.
+            // Local demo pods remain in place; cloud rows are refreshed from the database.
+            if (!isPasswordRecoveryPage && currentUser) {
+                await loadCloudPodsAndMemberships();
+            }
             // Demo-content rewriting is intentionally disabled; only demo-created pods are purged.
             checkUrlRefAndScheduleReminders();
             renderAuthNav();
@@ -1012,6 +1017,168 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
             lucide.createIcons();
         });
+
+        // Hydrate the existing resolution model from Supabase pods and pod_members.
+        // This intentionally does not load progress updates or comments yet.
+        async function loadCloudPodsAndMemberships() {
+            try {
+                const [podsResult, membersResult] = await Promise.all([
+                    supabaseClient.from('pods').select('*').order('created_at', { ascending: false }),
+                    supabaseClient.from('pod_members').select('*')
+                ]);
+                if (podsResult.error) throw podsResult.error;
+                if (membersResult.error) throw membersResult.error;
+
+                const cloudPods = Array.isArray(podsResult.data) ? podsResult.data : [];
+                const cloudMembers = Array.isArray(membersResult.data) ? membersResult.data : [];
+                const profileIds = [...new Set([
+                    ...cloudPods.map(p => p.creator_id),
+                    ...cloudMembers.map(m => m.user_id)
+                ].filter(Boolean))];
+                let profilesById = new Map();
+                if (profileIds.length) {
+                    const { data: profiles, error: profilesError } = await supabaseClient
+                        .from('profiles')
+                        .select('id, username, full_name, avatar_url, bio, city, country, age, gender, profession, interests, hide_follows, created_at')
+                        .in('id', profileIds);
+                    if (profilesError) throw profilesError;
+                    profilesById = new Map((profiles || []).map(profile => [String(profile.id), profile]));
+                }
+
+                // Add/update real profile cards without removing built-in demo accounts.
+                profilesById.forEach((profile, id) => {
+                    const existing = users.find(user => String(user.id) === id) || {};
+                    const profileUser = {
+                        ...existing,
+                        id,
+                        name: profile.full_name || profile.username || existing.name || 'Community member',
+                        full_name: profile.full_name || '',
+                        username: profile.username || '',
+                        avatar: profile.avatar_url || '',
+                        bio: profile.bio || '',
+                        city: profile.city || '',
+                        country: profile.country || '',
+                        age: profile.age ?? '',
+                        gender: profile.gender || '',
+                        profession: profile.profession || '',
+                        interests: Array.isArray(profile.interests) ? profile.interests : [],
+                        joinedDate: profile.created_at ? new Date(profile.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : (existing.joinedDate || ''),
+                        following: existing.following || [],
+                        hideFollows: profile.hide_follows ?? false
+                    };
+                    const index = users.findIndex(user => String(user.id) === id);
+                    if (index >= 0) users[index] = { ...users[index], ...profileUser };
+                    else users.push(profileUser);
+                });
+
+                const membersByPod = new Map();
+                cloudMembers.forEach(member => {
+                    const key = String(member.pod_id);
+                    if (!membersByPod.has(key)) membersByPod.set(key, []);
+                    membersByPod.get(key).push(member);
+                });
+
+                const hydratedPods = cloudPods.map(pod => {
+                    const podId = String(pod.id);
+                    const members = membersByPod.get(podId) || [];
+                    const creatorProfile = profilesById.get(String(pod.creator_id));
+                    const creatorUser = users.find(user => String(user.id) === String(pod.creator_id));
+                    const creatorMembership = members.find(member => String(member.user_id) === String(pod.creator_id));
+                    const participants = [];
+                    const participantJoinDates = {};
+                    const participantStatuses = {};
+                    const participantFrequencies = {};
+                    const participantReminders = {};
+                    const participantPrivateNotes = {};
+                    const participantHistoricalSnapshots = {};
+                    const participantStartingMetrics = {};
+                    const participantTargetMetrics = {};
+                    const participantWhys = {};
+                    const participantDescriptions = {};
+
+                    members.forEach(member => {
+                        const userId = String(member.user_id);
+                        const memberStatus = String(member.status || 'active').toLowerCase();
+                        if (member.joined_at) participantJoinDates[userId] = String(member.joined_at).slice(0, 10);
+                        participantFrequencies[userId] = member.update_frequency || pod.update_frequency || 'everyday';
+                        participantReminders[userId] = member.email_reminders !== false;
+                        participantPrivateNotes[userId] = member.private_note || '';
+                        participantStartingMetrics[userId] = member.starting_metric || '';
+                        participantTargetMetrics[userId] = member.target_metric || pod.target || '';
+                        participantWhys[userId] = member.personal_why || '';
+                        participantDescriptions[userId] = member.goal_description || '';
+                        if (memberStatus === 'active') {
+                            participants.push(userId);
+                            participantStatuses[userId] = 'ongoing';
+                        } else if (memberStatus === 'completed' || memberStatus === 'failed') {
+                            participants.push(userId);
+                            participantStatuses[userId] = memberStatus;
+                        } else {
+                            // Preserve former membership so the interface can enforce the no-rejoin rule.
+                            participantHistoricalSnapshots[userId] = member.historical_snapshot || {
+                                id: podId,
+                                title: pod.title,
+                                category: pod.category,
+                                description: pod.description,
+                                deadline: pod.end_date || '',
+                                coverImage: pod.cover_url || '',
+                                status: memberStatus,
+                                joinedAt: member.joined_at || null,
+                                leftAt: member.left_at || null
+                            };
+                        }
+                    });
+
+                    const creatorId = String(pod.creator_id);
+                    const creatorName = creatorProfile?.full_name || creatorProfile?.username || creatorUser?.name || 'Community member';
+                    return {
+                        id: podId,
+                        creatorId,
+                        creatorName,
+                        title: pod.title || '',
+                        category: pod.category || '',
+                        description: pod.description || '',
+                        startDate: pod.start_date || '',
+                        deadline: pod.end_date || '',
+                        reportingFrequency: pod.update_frequency || 'everyday',
+                        emailReminders: creatorMembership?.email_reminders !== false,
+                        startingMetric: creatorMembership?.starting_metric || '',
+                        targetMetric: pod.target || creatorMembership?.target_metric || '',
+                        personalWhy: creatorMembership?.personal_why || '',
+                        coverImage: pod.cover_url || '',
+                        participantLimit: Number(pod.participant_limit) || 999999,
+                        participants,
+                        participantJoinDates,
+                        participantStatuses,
+                        participantFrequencies,
+                        participantReminders,
+                        participantPrivateNotes,
+                        participantHistoricalSnapshots,
+                        participantStartingMetrics,
+                        participantTargetMetrics,
+                        participantWhys,
+                        participantDescriptions,
+                        blockedUsers: [],
+                        status: 'ongoing',
+                        isHidden: pod.is_hidden === true,
+                        isPodHiddenOnly: pod.is_pod_hidden_only === true,
+                        createdAt: pod.created_at || new Date().toISOString(),
+                        updates: [],
+                        comments: []
+                    };
+                });
+
+                // Replace only matching cloud IDs. Keep all local/demo-only records untouched.
+                const hydratedById = new Map(hydratedPods.map(pod => [String(pod.id), pod]));
+                const existingCloudIds = new Set(hydratedById.keys());
+                const retainedLocal = resolutions.filter(res => !existingCloudIds.has(String(res?.id)));
+                resolutions = [...hydratedPods, ...retainedLocal];
+                saveToStorage();
+                console.info(`StayCommit cloud load: ${hydratedPods.length} pods and ${cloudMembers.length} memberships loaded.`);
+            } catch (error) {
+                console.warn('StayCommit cloud pod loading failed; keeping locally cached pods:', error.message || error);
+            }
+        }
 
         // Build a complete demo login directory from the actual browser dataset.
         // The users array is the account source of truth; resolution records are used
