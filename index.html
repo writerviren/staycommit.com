@@ -1009,14 +1009,144 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             
             const urlParams = new URLSearchParams(window.location.search);
             const refResId = urlParams.get('ref_res');
-            if (refResId && resolutions.some(r => r.id === refResId)) {
-                switchView('detail', refResId);
+            if (refResId) {
+                if (!currentUser) {
+                    // Always re-check public visibility with Supabase; never trust a stale local cache for anonymous access.
+                    resolutions = resolutions.filter(r => String(r.id) !== String(refResId));
+                    await loadSharedPublicPod(refResId);
+                } else if (!resolutions.some(r => String(r.id) === String(refResId))) {
+                    await loadSharedPublicPod(refResId);
+                }
+                if (resolutions.some(r => String(r.id) === String(refResId))) {
+                    switchView('detail', refResId);
+                } else if (currentUser) {
+                    switchView('home');
+                }
             } else if (currentUser) {
                 switchView('home');
             }
 
             lucide.createIcons();
         });
+
+        // Load only the explicitly shared public pod for visitors who are not signed in.
+        // Never request private member notes, personal whys, reminders, or other private settings here.
+        async function loadSharedPublicPod(podId) {
+            try {
+                const { data: pod, error: podError } = await supabaseClient
+                    .from('pods')
+                    .select('*')
+                    .eq('id', podId)
+                    .eq('visibility', 'public')
+                    .eq('is_hidden', false)
+                    .eq('is_pod_hidden_only', false)
+                    .maybeSingle();
+                if (podError) throw podError;
+                if (!pod) return false;
+
+                let members = [];
+                const { data: memberRows, error: membersError } = await supabaseClient
+                    .from('pod_members')
+                    .select('pod_id, user_id, status, joined_at')
+                    .eq('pod_id', podId);
+                if (membersError) {
+                    console.warn('StayCommit public pod member lookup:', membersError.message);
+                } else {
+                    members = Array.isArray(memberRows) ? memberRows : [];
+                }
+
+                const publicMemberRows = members.filter(member =>
+                    ['active', 'completed', 'failed'].includes(String(member.status || 'active').toLowerCase())
+                );
+                const profileIds = [...new Set([pod.creator_id, ...publicMemberRows.map(member => member.user_id)].filter(Boolean).map(String))];
+                let profiles = [];
+                if (profileIds.length) {
+                    const { data, error } = await supabaseClient
+                        .from('profiles')
+                        .select('id, username, full_name, avatar_url')
+                        .in('id', profileIds);
+                    if (error) {
+                        console.warn('StayCommit public pod profile lookup:', error.message);
+                    } else {
+                        profiles = Array.isArray(data) ? data : [];
+                    }
+                }
+
+                const profileById = new Map(profiles.map(profile => [String(profile.id), profile]));
+                profiles.forEach(profile => {
+                    const id = String(profile.id);
+                    const existing = users.find(user => String(user.id) === id) || {};
+                    const publicUser = {
+                        ...existing,
+                        id,
+                        name: profile.full_name || profile.username || existing.name || 'Community member',
+                        username: profile.username || '',
+                        avatar: profile.avatar_url || ''
+                    };
+                    const index = users.findIndex(user => String(user.id) === id);
+                    if (index >= 0) users[index] = { ...users[index], ...publicUser };
+                    else users.push(publicUser);
+                });
+
+                const participants = [];
+                const participantJoinDates = {};
+                const participantStatuses = {};
+                publicMemberRows.forEach(member => {
+                    const userId = String(member.user_id);
+                    if (!participants.includes(userId)) participants.push(userId);
+                    if (member.joined_at) participantJoinDates[userId] = String(member.joined_at).slice(0, 10);
+                    participantStatuses[userId] = String(member.status || 'active').toLowerCase();
+                });
+                const creatorId = String(pod.creator_id);
+                if (!participants.includes(creatorId)) participants.unshift(creatorId);
+                const creatorProfile = profileById.get(creatorId);
+                const creatorName = creatorProfile?.full_name || creatorProfile?.username || 'Community member';
+                const creatorUser = users.find(user => String(user.id) === creatorId) || {
+                    id: creatorId, name: creatorName, avatar: creatorProfile?.avatar_url || ''
+                };
+                if (!users.some(user => String(user.id) === creatorId)) users.push(creatorUser);
+
+                const publicPod = {
+                    id: String(pod.id),
+                    creatorId,
+                    creatorName,
+                    title: pod.title || '',
+                    category: pod.category || '',
+                    description: pod.description || '',
+                    startDate: pod.start_date || '',
+                    deadline: pod.end_date || '',
+                    reportingFrequency: pod.update_frequency || 'everyday',
+                    startingMetric: '',
+                    targetMetric: pod.target || '',
+                    coverImage: pod.cover_url || '',
+                    participantLimit: Number(pod.participant_limit) || 999999,
+                    participants,
+                    participantJoinDates,
+                    participantStatuses,
+                    participantFrequencies: {},
+                    participantReminders: {},
+                    participantPrivateNotes: {},
+                    participantHistoricalSnapshots: {},
+                    participantStartingMetrics: {},
+                    participantTargetMetrics: {},
+                    participantWhys: {},
+                    participantDescriptions: {},
+                    blockedUsers: [],
+                    status: 'ongoing',
+                    visibility: 'public',
+                    isHidden: false,
+                    isPodHiddenOnly: false,
+                    createdAt: pod.created_at || new Date().toISOString(),
+                    updates: [],
+                    comments: []
+                };
+                resolutions = [publicPod, ...resolutions.filter(item => String(item.id) !== String(podId))];
+                return true;
+            } catch (error) {
+                console.warn('StayCommit shared public pod loading failed:', error.message || error);
+                return false;
+            }
+        }
 
         // Hydrate the existing resolution model from Supabase pods and pod_members.
         // This intentionally does not load progress updates or comments yet.
@@ -1872,7 +2002,13 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
         }
 
         function switchView(viewName, id = null) {
-            if (viewName === 'detail' && !currentUser) { alert('Please sign in or register to view and participate in resolution journeys.'); openAuthModal(false); return; }
+            if (viewName === 'detail' && !currentUser) {
+                const publicPod = resolutions.find(r => String(r.id) === String(id));
+                if (!publicPod || publicPod.visibility !== 'public' || publicPod.isHidden || publicPod.isPodHiddenOnly) {
+                    alert('This public pod could not be found or is not available for public viewing.');
+                    return;
+                }
+            }
             currentView = viewName;
             // Update the selected tab immediately, before rendering the destination view.
             // This keeps the green active state correct even if a view renderer encounters bad data.
@@ -3223,9 +3359,9 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 `;
             }
 
-            const committedByLabel = isCreator ? 
+            const committedByLabel = isCreator ?
                 `Committed by <span class="font-semibold text-slate-700">You</span> on ${new Date(res.createdAt).toLocaleDateString()}` :
-                `Committed by <span onclick="viewUserProfile('${res.creatorId}')" class="font-semibold text-slate-700 cursor-pointer hover:text-emerald-600 underline">${res.creatorName}</span> on ${new Date(res.createdAt).toLocaleDateString()}`;
+                `Committed by ${currentUser ? `<span onclick="viewUserProfile('${res.creatorId}')" class="font-semibold text-slate-700 cursor-pointer hover:text-emerald-600 underline">${res.creatorName}</span>` : `<span class="font-semibold text-slate-700">${res.creatorName}</span>`} on ${new Date(res.createdAt).toLocaleDateString()}`;
 
             let joinBtnHtml = '';
             if (currentUser) {
@@ -3626,7 +3762,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
                                     return `
                                         <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 ${memberIndex >= 3 ? `pod-member-extra-${res.id} hidden` : ''}">
-                                            <div class="flex items-center space-x-3 cursor-pointer" onclick="viewUserProfile('${u.id}')">
+                                            <div class="flex items-center space-x-3 ${currentUser ? 'cursor-pointer' : ''}" ${currentUser ? `onclick="viewUserProfile('${u.id}')"` : ''}>
                                                 ${mAvatar}
                                                 <div>
                                                     <span class="font-bold text-sm text-slate-800 block leading-none hover:text-emerald-600">${u.name}</span>
