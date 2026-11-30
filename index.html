@@ -2187,6 +2187,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     const { data: profileData } = await supabaseClient.from('profiles').select('id, username, full_name, avatar_url, bio, city, country, age, gender, profession, interests, hide_follows, created_at').eq('id', data.user.id).maybeSingle();
                     currentUser = mapSupabaseUser(data.user, profileData || { full_name: pendingAuthData.name });
                     if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
+                    await loadCloudPodsAndMemberships();
                     saveToStorage();
                     pendingAuthData = null;
                     closeModal('auth-modal');
@@ -2210,6 +2211,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         await ensureSupabaseProfile(data.user, name);
                         currentUser = mapSupabaseUser(data.user, { full_name: name });
                         if (!users.some(u => String(u.id) === String(currentUser.id))) users.push(currentUser);
+                        await loadCloudPodsAndMemberships();
                         saveToStorage();
                         closeModal('auth-modal');
                         renderAuthNav();
@@ -2232,6 +2234,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
                 if (error) throw error;
                 await setCurrentUserFromSession(data.session);
+                await loadCloudPodsAndMemberships();
                 saveToStorage();
                 closeModal('auth-modal');
                 renderAuthNav();
