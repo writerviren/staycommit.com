@@ -7,6 +7,9 @@
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
+        if (new URLSearchParams(window.location.search).has('ref_res')) {
+            document.documentElement.classList.add('shared-pod-entry');
+        }
         tailwind.config = {
             theme: {
                 extend: {
@@ -27,6 +30,8 @@
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
 <style>
+        html.shared-pod-entry #view-explore,
+        html.shared-pod-entry #friend-referral-banner { display: none !important; }
         #primary-app-nav .app-tab[aria-current="page"] { background-color:#059669 !important; color:#fff !important; box-shadow:0 1px 2px rgba(0,0,0,.08) !important; }
         #primary-app-nav .app-tab[aria-current="false"] { background-color:transparent !important; color:#475569 !important; box-shadow:none !important; }
 @media(max-width:640px){.progress-report-table thead{display:none}.progress-report-table,.progress-report-table tbody{display:block;width:100%}.progress-report-table tr.hidden{display:none!important}.progress-report-table tr{display:block;margin:0 0 12px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}.progress-report-table td{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;padding:8px 0;border-bottom:1px solid #f1f5f9;text-align:right}.progress-report-table td:last-child{border-bottom:0}.progress-report-table td:before{content:attr(data-label);color:#64748b;font-size:11px;font-weight:700;text-align:left;flex:0 0 38%}.progress-report-table td[data-label="Participant"]{display:block;text-align:left}.progress-report-table td[data-label="Participant"]:before{display:block;margin-bottom:6px}#resolution-detail-container .overflow-x-auto{overflow:visible}}
@@ -982,6 +987,16 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
+            // Shared-pod links must never expose the default Explore/Home screen while
+            // session restoration and the public pod lookup are still in progress.
+            const sharedPodEntryId = new URLSearchParams(window.location.search).get('ref_res');
+            if (sharedPodEntryId) {
+                ['view-explore','view-home','view-my-pods','view-detail','view-profile','view-notifications','view-static'].forEach(viewId => {
+                    document.getElementById(viewId)?.classList.add('hidden');
+                });
+                document.getElementById('primary-app-nav')?.classList.add('hidden');
+                document.getElementById('friend-referral-banner')?.classList.add('hidden');
+            }
             if (isPasswordRecoveryPage) {
                 document.getElementById('password-reset-modal')?.classList.remove('hidden');
             } else {
@@ -1546,13 +1561,10 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             const refAuthor = urlParams.get('ref_author');
 
             if (refResId && refAuthor) {
+                // Keep the referral context for the accurate, pod-specific banner only.
+                // Do not show the generic 'has achieved their goal' banner on Home/Explore.
                 sharedReferralContext = { resId: refResId, author: decodeURIComponent(refAuthor) };
-                const refBanner = document.getElementById('friend-referral-banner');
-                const refText = document.getElementById('friend-referral-text');
-                if (refBanner && refText) {
-                    refText.innerText = `${sharedReferralContext.author} has achieved their goal!`;
-                    refBanner.classList.remove('hidden');
-                }
+                document.getElementById('friend-referral-banner')?.classList.add('hidden');
             }
 
             checkReportingSchedulesAndReminders();
