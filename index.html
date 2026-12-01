@@ -1045,7 +1045,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
         });
 
         // Load only the explicitly shared public pod for visitors who are not signed in.
-        // Never request private member notes, personal whys, reminders, or other private settings here.
+        // Public shared pods expose each participant's Personal Why, but never private notes or reminders.
         async function loadSharedPublicPod(podId) {
             try {
                 const { data: pod, error: podError } = await supabaseClient
@@ -1062,7 +1062,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 let members = [];
                 const { data: memberRows, error: membersError } = await supabaseClient
                     .from('pod_members')
-                    .select('pod_id, user_id, status, joined_at')
+                    .select('pod_id, user_id, status, joined_at, personal_why')
                     .eq('pod_id', podId);
                 if (membersError) {
                     console.warn('StayCommit public pod member lookup:', membersError.message);
@@ -1106,11 +1106,13 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 const participants = [];
                 const participantJoinDates = {};
                 const participantStatuses = {};
+                const participantWhys = {};
                 publicMemberRows.forEach(member => {
                     const userId = String(member.user_id);
                     if (!participants.includes(userId)) participants.push(userId);
                     if (member.joined_at) participantJoinDates[userId] = String(member.joined_at).slice(0, 10);
                     participantStatuses[userId] = String(member.status || 'active').toLowerCase();
+                    participantWhys[userId] = member.personal_why || '';
                 });
                 const creatorId = String(pod.creator_id);
                 if (!participants.includes(creatorId)) participants.unshift(creatorId);
@@ -1144,7 +1146,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     participantHistoricalSnapshots: {},
                     participantStartingMetrics: {},
                     participantTargetMetrics: {},
-                    participantWhys: {},
+                    participantWhys,
                     participantDescriptions: {},
                     blockedUsers: [],
                     status: 'ongoing',
@@ -3484,7 +3486,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
                 let userStartM = (res.participantStartingMetrics && res.participantStartingMetrics[uid]) ? res.participantStartingMetrics[uid] : res.startingMetric;
                 let userTargetM = (res.participantTargetMetrics && res.participantTargetMetrics[uid]) ? res.participantTargetMetrics[uid] : res.targetMetric;
-                let userWhy = (res.participantWhys && res.participantWhys[uid]) ? res.participantWhys[uid] : res.personalWhy;
+                let userWhy = (res.participantWhys && Object.prototype.hasOwnProperty.call(res.participantWhys, uid)) ? (res.participantWhys[uid] || 'Not shared') : (res.personalWhy || 'Not shared');
 
                 return `
                     <tr class="border-b border-slate-100 text-sm ${participantIndex >= 3 ? `progress-extra-${res.id} hidden` : ''}">
@@ -3492,7 +3494,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                             ${memberAvatarHtml}
                             <div>
                                 <span class="font-semibold text-slate-900 cursor-pointer hover:text-emerald-600 underline" onclick="viewUserProfile('${member.id}')">${member.name}</span>
-                                <span class="text-[11px] text-slate-400 block italic">Why: "${userWhy}"</span>
+                                <span class="text-[11px] text-slate-400 block italic">Why: "${String(userWhy).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}"</span>
                             </div>
                             ${blockBtn}
                         </td>
