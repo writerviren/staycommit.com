@@ -1184,8 +1184,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             }
         }
 
-        // Hydrate the existing resolution model from Supabase pods and pod_members.
-        // This intentionally does not load progress updates or comments yet.
+        // Hydrate the existing resolution model from Supabase pods, pod_members and comments.
         async function loadCloudPodsAndMemberships() {
             try {
                 const [podsResult, membersResult] = await Promise.all([
@@ -1197,10 +1196,42 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
                 const cloudPods = Array.isArray(podsResult.data) ? podsResult.data : [];
                 const cloudMembers = Array.isArray(membersResult.data) ? membersResult.data : [];
+                // Comments are fetched through RLS, so only comments in pods visible to
+                // this signed-in user are returned.
+                const commentsResult = await supabaseClient.from('comments').select('id, pod_id, user_id, parent_comment_id, content, created_at').order('created_at', { ascending: true });
+                if (commentsResult.error) throw commentsResult.error;
+                const cloudComments = Array.isArray(commentsResult.data) ? commentsResult.data : [];
+                const commentIds = cloudComments.map(comment => comment.id).filter(Boolean);
+                let cloudLikes = [];
+                if (commentIds.length) {
+                    const likesResult = await supabaseClient.from('comment_likes').select('comment_id, user_id').in('comment_id', commentIds);
+                    if (likesResult.error) throw likesResult.error;
+                    cloudLikes = Array.isArray(likesResult.data) ? likesResult.data : [];
+                }
                 const profileIds = [...new Set([
                     ...cloudPods.map(p => p.creator_id),
-                    ...cloudMembers.map(m => m.user_id)
+                    ...cloudMembers.map(m => m.user_id),
+                    ...cloudComments.map(comment => comment.user_id)
                 ].filter(Boolean))];
+                const likesByComment = new Map();
+                cloudLikes.forEach(like => {
+                    const key = String(like.comment_id);
+                    if (!likesByComment.has(key)) likesByComment.set(key, []);
+                    likesByComment.get(key).push(String(like.user_id));
+                });
+                const commentsByPod = new Map();
+                const commentObjects = new Map();
+                cloudComments.forEach(row => {
+                    const comment = {
+                        id: String(row.id), userId: String(row.user_id), userName: '',
+                        content: row.content || '', createdAt: row.created_at || new Date().toISOString(),
+                        likes: likesByComment.get(String(row.id)) || [], replies: []
+                    };
+                    commentObjects.set(String(row.id), comment);
+                    const podKey = String(row.pod_id);
+                    if (!commentsByPod.has(podKey)) commentsByPod.set(podKey, []);
+                    commentsByPod.get(podKey).push({ row, comment });
+                });
                 let profilesById = new Map();
                 if (profileIds.length) {
                     const { data: profiles, error: profilesError } = await supabaseClient
@@ -1242,6 +1273,21 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     const key = String(member.pod_id);
                     if (!membersByPod.has(key)) membersByPod.set(key, []);
                     membersByPod.get(key).push(member);
+                });
+
+                // Resolve comment and reply names after profile hydration, then nest replies.
+                commentsByPod.forEach((entries, podKey) => {
+                    entries.forEach(({ row, comment }) => {
+                        const profile = profilesById.get(String(row.user_id));
+                        const existing = users.find(user => String(user.id) === String(row.user_id));
+                        comment.userName = profile?.full_name || profile?.username || existing?.name || 'Community member';
+                    });
+                    entries.forEach(({ row, comment }) => {
+                        if (row.parent_comment_id) {
+                            const parent = commentObjects.get(String(row.parent_comment_id));
+                            if (parent) parent.replies.push(comment);
+                        }
+                    });
                 });
 
                 const hydratedPods = cloudPods.map(pod => {
@@ -1330,7 +1376,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         isPodHiddenOnly: pod.is_pod_hidden_only === true,
                         createdAt: pod.created_at || new Date().toISOString(),
                         updates: [],
-                        comments: []
+                        comments: (commentsByPod.get(podId) || []).filter(({ row }) => !row.parent_comment_id).map(({ comment }) => comment)
                     };
                 });
 
@@ -3124,104 +3170,98 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             }, 1000, 1000, 0.75);
         }
 
-        // ISSUE 4: Post Comment Handler
-        function handlePostComment(e, resId) {
+        // Comments, replies and likes are stored in Supabase and shared across accounts.
+        async function handlePostComment(e, resId) {
             e.preventDefault();
             if (!currentUser) { openAuthModal(false); return; }
-            const res = resolutions.find(r => r.id === resId);
+            const res = resolutions.find(r => String(r.id) === String(resId));
             if (!res) return;
-
             const textInput = document.getElementById('comment-text');
             const commentContent = textInput?.value.trim();
             if (!commentContent) return;
-
-            const newComment = {
-                id: 'c_' + Date.now(),
-                userId: currentUser.id,
-                userName: currentUser.name,
-                content: commentContent,
-                createdAt: new Date().toISOString(),
-                likes: [],
-                replies: []
-            };
-
+            const { data, error } = await supabaseClient.from('comments').insert({
+                pod_id: resId, user_id: currentUser.id, content: commentContent
+            }).select('id, pod_id, user_id, parent_comment_id, content, created_at').single();
+            if (error) { console.error('Comment posting failed:', error); alert('Your comment could not be saved. Please try again.'); return; }
             if (!res.comments) res.comments = [];
-            res.comments.unshift(newComment);
+            res.comments.unshift({ id: String(data.id), userId: String(data.user_id), userName: currentUser.name,
+                content: data.content, createdAt: data.created_at, likes: [], replies: [] });
             saveToStorage();
             renderResolutionDetail(resId);
-            textInput.value = '';
         }
 
-        function toggleCommentLike(resId, commentId) {
+        async function toggleCommentLike(resId, commentId) {
             if (!currentUser) { openAuthModal(false); return; }
-            const res = resolutions.find(r => r.id === resId);
-            if (!res) return;
-            const comment = res.comments.find(c => c.id === commentId);
+            const res = resolutions.find(r => String(r.id) === String(resId));
+            const comment = res?.comments?.find(c => String(c.id) === String(commentId));
             if (!comment) return;
-
-            if (!comment.likes) comment.likes = [];
-            const idx = comment.likes.indexOf(currentUser.id);
-            if (idx > -1) {
-                comment.likes.splice(idx, 1);
-            } else {
-                comment.likes.push(currentUser.id);
-            }
+            const alreadyLiked = (comment.likes || []).map(String).includes(String(currentUser.id));
+            const result = alreadyLiked
+                ? await supabaseClient.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', currentUser.id)
+                : await supabaseClient.from('comment_likes').insert({ comment_id: commentId, user_id: currentUser.id });
+            if (result.error) { console.error('Comment like update failed:', result.error); alert('Your like could not be saved. Please try again.'); return; }
+            comment.likes = comment.likes || [];
+            if (alreadyLiked) comment.likes = comment.likes.filter(id => String(id) !== String(currentUser.id));
+            else comment.likes.push(String(currentUser.id));
             saveToStorage();
             renderResolutionDetail(resId);
         }
 
         function openReplyBox(commentId) {
             const box = document.getElementById(`reply-box-${commentId}`);
-            if (box) {
-                box.classList.toggle('hidden');
-            }
+            if (box) box.classList.toggle('hidden');
         }
 
-        function handlePostReply(e, resId, commentId) {
+        async function handlePostReply(e, resId, commentId) {
             e.preventDefault();
             if (!currentUser) { openAuthModal(false); return; }
-            const res = resolutions.find(r => r.id === resId);
-            if (!res) return;
-            const comment = res.comments.find(c => c.id === commentId);
+            const res = resolutions.find(r => String(r.id) === String(resId));
+            const comment = res?.comments?.find(c => String(c.id) === String(commentId));
             if (!comment) return;
-
             const input = document.getElementById(`reply-input-${commentId}`);
             const replyText = input?.value.trim();
             if (!replyText) return;
-
+            const { data, error } = await supabaseClient.from('comments').insert({
+                pod_id: resId, user_id: currentUser.id, parent_comment_id: commentId, content: replyText
+            }).select('id, user_id, content, created_at').single();
+            if (error) { console.error('Reply posting failed:', error); alert('Your reply could not be saved. Please try again.'); return; }
             if (!comment.replies) comment.replies = [];
-            comment.replies.push({
-                id: 'rep_' + Date.now(),
-                userId: currentUser.id,
-                userName: currentUser.name,
-                content: replyText,
-                createdAt: new Date().toISOString()
-            });
-
+            comment.replies.push({ id: String(data.id), userId: String(data.user_id), userName: currentUser.name,
+                content: data.content, createdAt: data.created_at });
             saveToStorage();
             renderResolutionDetail(resId);
         }
 
-        function deleteComment(resId, commentId) {
+        async function deleteComment(resId, commentId) {
             if (!currentUser) return;
-            const res = resolutions.find(r => r.id === resId);
-            if (!res) return;
-            res.comments = res.comments.filter(c => c.id !== commentId);
+            const res = resolutions.find(r => String(r.id) === String(resId));
+            const comment = res?.comments?.find(c => String(c.id) === String(commentId));
+            if (!comment || String(comment.userId) !== String(currentUser.id)) return;
+            if (!confirm('Delete this comment and its replies?')) return;
+            // The database uses ON DELETE CASCADE for replies and likes. Delete only
+            // the owned parent row; Supabase removes its child rows automatically,
+            // including replies written by other users and likes from other users.
+            const deleteResult = await supabaseClient.from('comments').delete().eq('id', commentId).eq('user_id', currentUser.id);
+            if (deleteResult.error) { console.error('Comment deletion failed:', deleteResult.error); alert('The comment could not be deleted. Please try again.'); return; }
+            res.comments = (res.comments || []).filter(c => String(c.id) !== String(commentId));
             saveToStorage();
             renderResolutionDetail(resId);
         }
 
-        function editCommentPrompt(resId, commentId, currentContent) {
+        async function editCommentPrompt(resId, commentId, currentContent) {
+            if (!currentUser) return;
             const newText = prompt('Edit your comment:', currentContent);
             if (newText === null) return;
-            const res = resolutions.find(r => r.id === resId);
-            if (!res) return;
-            const comment = res.comments.find(c => c.id === commentId);
-            if (comment && comment.userId === currentUser.id) {
-                comment.content = newText.trim();
-                saveToStorage();
-                renderResolutionDetail(resId);
-            }
+            const content = newText.trim();
+            if (!content) { alert('A comment cannot be empty.'); return; }
+            const res = resolutions.find(r => String(r.id) === String(resId));
+            const comment = res?.comments?.find(c => String(c.id) === String(commentId));
+            if (!comment || String(comment.userId) !== String(currentUser.id)) return;
+            const { error } = await supabaseClient.from('comments').update({ content }).eq('id', commentId).eq('user_id', currentUser.id);
+            if (error) { console.error('Comment edit failed:', error); alert('Your comment could not be updated. Please try again.'); return; }
+            comment.content = content;
+            saveToStorage();
+            renderResolutionDetail(resId);
         }
 
         function setTimelineFilter(filter) {
