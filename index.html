@@ -1077,7 +1077,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 let profiles = [];
                 if (profileIds.length) {
                     const { data, error } = await supabaseClient
-                        .from('profiles')
+                        .from('public_profiles')
                         .select('id, username, full_name, avatar_url')
                         .in('id', profileIds);
                     if (error) {
