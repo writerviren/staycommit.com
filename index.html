@@ -1163,6 +1163,9 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     participantStartingMetrics: {},
                     participantTargetMetrics: {},
                     participantWhys,
+                    // The creator's original Why is stored per membership in the public Why view.
+                    // Use the creator's own membership value for the dedicated Original Why section.
+                    personalWhy: participantWhys[creatorId] || '',
                     participantDescriptions: {},
                     blockedUsers: [],
                     status: 'ongoing',
