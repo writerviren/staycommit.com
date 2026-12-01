@@ -1073,6 +1073,22 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 const publicMemberRows = members.filter(member =>
                     ['active', 'completed', 'failed'].includes(String(member.status || 'active').toLowerCase())
                 );
+
+                // Personal Why is stored in pod_member_private_settings, not pod_members.
+                // This view exposes only Personal Why for members of visible public pods.
+                const publicWhyByUserId = new Map();
+                const { data: publicWhyRows, error: publicWhyError } = await supabaseClient
+                    .from('public_pod_member_whys')
+                    .select('user_id, personal_why')
+                    .eq('pod_id', podId);
+                if (publicWhyError) {
+                    console.warn('StayCommit public pod Personal Why lookup:', publicWhyError.message);
+                } else if (Array.isArray(publicWhyRows)) {
+                    publicWhyRows.forEach(row => {
+                        if (row.user_id) publicWhyByUserId.set(String(row.user_id), row.personal_why || '');
+                    });
+                }
+
                 const profileIds = [...new Set([pod.creator_id, ...publicMemberRows.map(member => member.user_id)].filter(Boolean).map(String))];
                 let profiles = [];
                 if (profileIds.length) {
@@ -1112,7 +1128,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     if (!participants.includes(userId)) participants.push(userId);
                     if (member.joined_at) participantJoinDates[userId] = String(member.joined_at).slice(0, 10);
                     participantStatuses[userId] = String(member.status || 'active').toLowerCase();
-                    participantWhys[userId] = member.personal_why || '';
+                    participantWhys[userId] = publicWhyByUserId.get(userId) || member.personal_why || '';
                 });
                 const creatorId = String(pod.creator_id);
                 if (!participants.includes(creatorId)) participants.unshift(creatorId);
