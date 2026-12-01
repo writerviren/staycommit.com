@@ -101,14 +101,14 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
         <nav id="primary-app-nav" class="hidden mb-6 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm flex gap-1" aria-label="Main navigation">
             <button type="button" data-app-tab="home" onclick="switchView('home')" class="app-tab flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold">Home</button>
             <button type="button" data-app-tab="explore" onclick="switchView('explore')" class="app-tab flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold">Discover</button>
-            <button type="button" data-app-tab="my-pods" onclick="switchView('my-pods')" class="app-tab flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold">My Pods</button>
+            <button type="button" data-app-tab="my-pods" onclick="switchView('my-pods')" class="app-tab flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold">My Active Pods</button>
         </nav>
         <section id="view-home" class="hidden space-y-5">
             <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-emerald-700">Your accountability circle</p><h2 class="text-2xl font-bold text-slate-900">Home</h2><p class="text-sm text-slate-500 mt-1">Recent progress from pods you joined and people you follow.</p></div><button type="button" onclick="switchView('explore')" class="text-sm font-semibold text-emerald-700 hover:underline">Discover pods</button></div>
             <div id="home-activity-feed" class="space-y-3"></div>
         </section>
         <section id="view-my-pods" class="hidden space-y-5">
-            <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-emerald-700">Your commitments</p><h2 class="text-2xl font-bold text-slate-900">My Pods</h2><p class="text-sm text-slate-500 mt-1">Manage the pods you created or joined.</p></div><button type="button" onclick="openModal('create-resolution-modal')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">Create a pod</button></div>
+            <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-emerald-700">Your commitments</p><h2 class="text-2xl font-bold text-slate-900">My Active Pods</h2><p class="text-sm text-slate-500 mt-1">Manage the pods you created or joined.</p></div><button type="button" onclick="openModal('create-resolution-modal')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">Create a pod</button></div>
             <div class="flex gap-2 flex-wrap"><button class="mypod-filter bg-emerald-100 text-emerald-800 rounded-lg px-3 py-2 text-xs font-semibold" onclick="renderMyPods('all')">All</button><button class="mypod-filter bg-slate-100 text-slate-700 rounded-lg px-3 py-2 text-xs font-semibold" onclick="renderMyPods('created')">Created by You</button><button class="mypod-filter bg-slate-100 text-slate-700 rounded-lg px-3 py-2 text-xs font-semibold" onclick="renderMyPods('joined')">Joined by You</button></div>
             <div id="my-pods-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
         </section>
