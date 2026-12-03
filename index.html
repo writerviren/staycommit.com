@@ -2062,21 +2062,42 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             localStorage.setItem('cc_notifications', JSON.stringify(notifications));
         }
 
-        function addNotification(targetUserId, title, message, targetResId = '', targetProfileId = '') {
-            if (!targetUserId || targetUserId === currentUser?.id && targetResId === '') return;
-            notifications.unshift({
-                id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-                userId: targetUserId,
-                title: title,
-                message: message,
-                targetResId: targetResId,
-                targetProfileId: targetProfileId,
-                read: false,
-                createdAt: new Date().toISOString()
-            });
-            saveToStorage();
-            renderAuthNav();
+        
+function addNotification(targetUserId, title, message, targetResId = '', targetProfileId = '') {
+    if (!targetUserId || (String(targetUserId) === String(currentUser?.id) && targetResId === '')) return;
+
+    const notification = {
+        id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+        userId: targetUserId,
+        title: title,
+        message: message,
+        targetResId: targetResId,
+        targetProfileId: targetProfileId,
+        read: false,
+        createdAt: new Date().toISOString()
+    };
+
+    notifications.unshift(notification);
+    saveToStorage();
+    renderAuthNav();
+
+    if (!currentUser?.id || !supabaseClient) return;
+
+    supabaseClient.from('notifications').insert({
+        user_id: targetUserId,
+        actor_id: currentUser.id,
+        type: title,
+        message: message,
+        related_pod_id: targetResId || null,
+        is_read: false
+    }).then(({ error }) => {
+        if (error) {
+            console.error('StayCommit notification save failed:', error);
         }
+    }).catch(error => {
+        console.error('StayCommit notification save failed:', error);
+    });
+}
 
         function syncPrimaryAppTab(viewName) {
             document.querySelectorAll('#primary-app-nav .app-tab').forEach(btn => {
