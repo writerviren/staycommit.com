@@ -1277,6 +1277,9 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                     if (index >= 0) users[index] = { ...users[index], ...profileUser };
                     else users.push(profileUser);
                 });
+                if (currentUser) {
+                    currentUser.following = followingByUser.get(String(currentUser.id)) || [];
+                }
 
                 const membersByPod = new Map();
                 cloudMembers.forEach(member => {
@@ -4584,7 +4587,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
 
             const followingList = profileUser.following || [];
             const followersList = users.filter(u => u.following && u.following.includes(profileUser.id));
-            let isFollowing = currentUser && currentUser.following && currentUser.following.includes(profileUser.id);
+            let isFollowing = !!(currentUser && Array.isArray(currentUser.following) && currentUser.following.map(String).includes(String(profileUser.id)));
 
             let followBtnHtml = '';
             if (currentUser && !isSelf) {
