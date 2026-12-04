@@ -1222,6 +1222,20 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 const cloudPods = Array.isArray(podsResult.data) ? podsResult.data : [];
                 const cloudMembers = Array.isArray(membersResult.data) ? membersResult.data : [];
                 const cloudFollows = Array.isArray(followsResult.data) ? followsResult.data : [];
+
+                // Personal Why is stored in pod_member_private_settings, not reliably in pod_members.
+                // Load the signed-in user's permitted Why records and use them when hydrating pods.
+                const privateWhysByMembership = new Map();
+                const privateWhysResult = await supabaseClient
+                    .from('pod_member_private_settings')
+                    .select('pod_id, user_id, personal_why');
+                if (privateWhysResult.error) {
+                    console.warn('StayCommit Personal Why loading failed:', privateWhysResult.error.message);
+                } else {
+                    (privateWhysResult.data || []).forEach(row => {
+                        privateWhysByMembership.set(`${String(row.pod_id)}:${String(row.user_id)}`, row.personal_why || '');
+                    });
+                }
                 const followingByUser = new Map();
                 cloudFollows.forEach(follow => {
                     const followerId = String(follow.follower_id);
@@ -1353,7 +1367,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         participantPrivateNotes[userId] = member.private_note || '';
                         participantStartingMetrics[userId] = member.starting_metric || '';
                         participantTargetMetrics[userId] = member.target_metric || pod.target || '';
-                        participantWhys[userId] = member.personal_why || '';
+                        participantWhys[userId] = privateWhysByMembership.get(`${podId}:${userId}`) || member.personal_why || '';
                         participantDescriptions[userId] = member.goal_description || '';
                         if (memberStatus === 'active') {
                             participants.push(userId);
@@ -1392,7 +1406,7 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         emailReminders: creatorMembership?.email_reminders !== false,
                         startingMetric: creatorMembership?.starting_metric || '',
                         targetMetric: pod.target || creatorMembership?.target_metric || '',
-                        personalWhy: creatorMembership?.personal_why || '',
+                        personalWhy: privateWhysByMembership.get(`${podId}:${creatorId}`) || creatorMembership?.personal_why || '',
                         coverImage: pod.cover_url || '',
                         participantLimit: Number(pod.participant_limit) || 999999,
                         participants,
