@@ -3272,6 +3272,9 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             if (!res.comments) res.comments = [];
             res.comments.unshift({ id: String(data.id), userId: String(data.user_id), userName: currentUser.name,
                 content: data.content, createdAt: data.created_at, likes: [], replies: [] });
+            if (res.creatorId && String(res.creatorId) !== String(currentUser.id)) {
+                addNotification(res.creatorId, 'New Comment', `${currentUser.name} commented on your pod "${res.title}".`, res.id);
+            }
             saveToStorage();
             renderResolutionDetail(resId);
         }
@@ -3288,7 +3291,12 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             if (result.error) { console.error('Comment like update failed:', result.error); alert('Your like could not be saved. Please try again.'); return; }
             comment.likes = comment.likes || [];
             if (alreadyLiked) comment.likes = comment.likes.filter(id => String(id) !== String(currentUser.id));
-            else comment.likes.push(String(currentUser.id));
+            else {
+                comment.likes.push(String(currentUser.id));
+                if (comment.userId && String(comment.userId) !== String(currentUser.id)) {
+                    addNotification(comment.userId, 'Comment Liked', `${currentUser.name} liked your comment on "${res.title}".`, res.id);
+                }
+            }
             saveToStorage();
             renderResolutionDetail(resId);
         }
@@ -3314,6 +3322,9 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             if (!comment.replies) comment.replies = [];
             comment.replies.push({ id: String(data.id), userId: String(data.user_id), userName: currentUser.name,
                 content: data.content, createdAt: data.created_at });
+            if (comment.userId && String(comment.userId) !== String(currentUser.id)) {
+                addNotification(comment.userId, 'New Reply', `${currentUser.name} replied to your comment on "${res.title}".`, res.id);
+            }
             saveToStorage();
             renderResolutionDetail(resId);
         }
