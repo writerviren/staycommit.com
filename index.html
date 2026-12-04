@@ -970,6 +970,29 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
             else users = users.map(u => String(u.id) === String(currentUser.id) ? { ...u, ...currentUser } : u);
             localStorage.setItem('cc_current_user', JSON.stringify(currentUser));
             localStorage.setItem('cc_users', JSON.stringify(users));
+
+            const { data: savedNotifications, error: notificationError } = await supabaseClient
+                .from('notifications')
+                .select('*')
+                .eq('user_id', authUser.id)
+                .order('created_at', { ascending: false });
+
+            if (notificationError) {
+                console.error('StayCommit notification loading failed:', notificationError);
+            } else {
+                notifications = (savedNotifications || []).map(n => ({
+                    id: n.id,
+                    userId: n.user_id,
+                    title: n.type,
+                    message: n.message || '',
+                    targetResId: n.related_pod_id || '',
+                    targetProfileId: '',
+                    read: n.is_read,
+                    createdAt: n.created_at
+                }));
+
+                saveToStorage();
+            }
         }
 
         async function restoreSupabaseSession() {
