@@ -2724,12 +2724,26 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             reader.readAsDataURL(file);
         }
 
-        function handleNotificationClick(notifId) {
-            const notif = notifications.find(n => n.id === notifId);
+        async function handleNotificationClick(notifId) {
+            const notif = notifications.find(n => String(n.id) === String(notifId));
             if (!notif) return;
+
             notif.read = true;
             saveToStorage();
+            renderNotificationsView();
             renderAuthNav();
+
+            // Persist the read status for notifications stored in Supabase.
+            const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            if (currentUser?.id && supabaseClient && uuidPattern.test(String(notif.id))) {
+                const { error } = await supabaseClient
+                    .from('notifications')
+                    .update({ is_read: true })
+                    .eq('id', notif.id)
+                    .eq('user_id', currentUser.id);
+
+                if (error) console.error('StayCommit notification read update failed:', error);
+            }
 
             if (notif.targetResId) {
                 switchView('detail', notif.targetResId);
@@ -2761,12 +2775,27 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             `).join('');
         }
 
-        function markAllNotificationsRead() {
+        async function markAllNotificationsRead() {
             if (!currentUser) return;
-            notifications.forEach(n => { if (n.userId === currentUser.id) n.read = true; });
+
+            notifications.forEach(n => {
+                if (String(n.userId) === String(currentUser.id)) n.read = true;
+            });
             saveToStorage();
             renderNotificationsView();
             renderAuthNav();
+
+            if (!supabaseClient) return;
+
+            const { error } = await supabaseClient
+                .from('notifications')
+                .update({ is_read: true })
+                .eq('user_id', currentUser.id)
+                .eq('is_read', false);
+
+            if (error) {
+                console.error('StayCommit mark-all-notifications-read failed:', error);
+            }
         }
 
         // Render Explore Feed filtering out expired resolutions and respecting hidden states
