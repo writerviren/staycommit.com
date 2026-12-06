@@ -1223,8 +1223,10 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 const cloudMembers = Array.isArray(membersResult.data) ? membersResult.data : [];
                 const cloudFollows = Array.isArray(followsResult.data) ? followsResult.data : [];
 
-                // Personal Why is stored in pod_member_private_settings, not reliably in pod_members.
-                // Load the signed-in user's permitted Why records and use them when hydrating pods.
+                // Personal Why is stored separately from Private Notes.
+                // The owner-only table query supplies the signed-in user's own Why.
+                // The restricted public view supplies Personal Why for other members
+                // of visible public pods without exposing their Private Notes.
                 const privateWhysByMembership = new Map();
                 const privateWhysResult = await supabaseClient
                     .from('pod_member_private_settings')
@@ -1234,6 +1236,18 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                 } else {
                     (privateWhysResult.data || []).forEach(row => {
                         privateWhysByMembership.set(`${String(row.pod_id)}:${String(row.user_id)}`, row.personal_why || '');
+                    });
+                }
+
+                const publicWhysByMembership = new Map();
+                const publicWhysResult = await supabaseClient
+                    .from('public_pod_member_whys')
+                    .select('pod_id, user_id, personal_why');
+                if (publicWhysResult.error) {
+                    console.warn('StayCommit shared Personal Why loading failed:', publicWhysResult.error.message);
+                } else {
+                    (publicWhysResult.data || []).forEach(row => {
+                        publicWhysByMembership.set(`${String(row.pod_id)}:${String(row.user_id)}`, row.personal_why || '');
                     });
                 }
                 const followingByUser = new Map();
@@ -1367,7 +1381,11 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         participantPrivateNotes[userId] = member.private_note || '';
                         participantStartingMetrics[userId] = member.starting_metric || '';
                         participantTargetMetrics[userId] = member.target_metric || pod.target || '';
-                        participantWhys[userId] = privateWhysByMembership.get(`${podId}:${userId}`) || member.personal_why || '';
+                        const membershipKey = `${podId}:${userId}`;
+                        participantWhys[userId] = publicWhysByMembership.get(membershipKey)
+                            || privateWhysByMembership.get(membershipKey)
+                            || member.personal_why
+                            || '';
                         participantDescriptions[userId] = member.goal_description || '';
                         if (memberStatus === 'active') {
                             participants.push(userId);
@@ -1406,7 +1424,10 @@ body:has(#edit-profile-modal:not(.hidden)) { overflow: hidden; }
                         emailReminders: creatorMembership?.email_reminders !== false,
                         startingMetric: creatorMembership?.starting_metric || '',
                         targetMetric: pod.target || creatorMembership?.target_metric || '',
-                        personalWhy: privateWhysByMembership.get(`${podId}:${creatorId}`) || creatorMembership?.personal_why || '',
+                        personalWhy: publicWhysByMembership.get(`${podId}:${creatorId}`)
+                            || privateWhysByMembership.get(`${podId}:${creatorId}`)
+                            || creatorMembership?.personal_why
+                            || '',
                         coverImage: pod.cover_url || '',
                         participantLimit: Number(pod.participant_limit) || 999999,
                         participants,
