@@ -3989,19 +3989,19 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
                             <h4 class="font-bold text-sm">Share Public Commitment</h4>
                             <p class="text-xs text-slate-300">Spread the word and invite peers via social media with smart pronoun share text.</p>
                             
-                            <button type="button" onclick="copyShareText('${res.title}', '${res.creatorName}', '${res.creatorId}')" class="w-full bg-white/10 hover:bg-white/20 text-white py-2.5 rounded-xl text-xs font-semibold transition border border-white/10 flex items-center justify-center space-x-2 cursor-pointer">
+                            <button type="button" onclick="copyShareText('${res.title}', '${res.creatorName}', '${res.creatorId}', '${res.id}')" class="w-full bg-white/10 hover:bg-white/20 text-white py-2.5 rounded-xl text-xs font-semibold transition border border-white/10 flex items-center justify-center space-x-2 cursor-pointer">
                                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
                                 <span>Copy Formatted Share Text & Link</span>
                             </button>
 
                             <div class="grid grid-cols-3 gap-2 pt-2">
-                                <a href="https://wa.me/?text=${encodeURIComponent(getShareString(res.title, res.creatorName, res.creatorId))}" target="_blank" class="bg-emerald-600 hover:bg-emerald-700 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
+                                <a href="https://wa.me/?text=${encodeURIComponent(getShareString(res.title, res.creatorName, res.creatorId, res.id))}" target="_blank" class="bg-emerald-600 hover:bg-emerald-700 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
                                     <span>WhatsApp</span>
                                 </a>
-                                <a href="https://twitter.com/intent/tweet?text=${encodeURIComponent(getShareString(res.title, res.creatorName, res.creatorId))}" target="_blank" class="bg-sky-500 hover:bg-sky-600 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
+                                <a href="https://twitter.com/intent/tweet?text=${encodeURIComponent(getShareString(res.title, res.creatorName, res.creatorId, res.id))}" target="_blank" class="bg-sky-500 hover:bg-sky-600 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
                                     <span>X (Twitter)</span>
                                 </a>
-                                <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}" target="_blank" class="bg-blue-600 hover:bg-blue-700 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
+                                <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}/?ref_res=${encodeURIComponent(res.id)}`)}" target="_blank" class="bg-blue-600 hover:bg-blue-700 py-2 rounded-xl text-xs font-semibold text-center text-white transition flex items-center justify-center space-x-1">
                                     <span>Facebook</span>
                                 </a>
                             </div>
@@ -4045,20 +4045,22 @@ function addNotification(targetUserId, title, message, targetResId = '', targetP
             lucide.createIcons();
         }
 
-        function getShareString(title, creatorName, creatorId) {
+        function getShareString(title, creatorName, creatorId, podId) {
             const creatorUser = users.find(u => u.id === creatorId);
             const gender = creatorUser ? creatorUser.gender : '';
+            const podUrl = `${window.location.origin}/?ref_res=${encodeURIComponent(podId)}`;
+
             if (gender === 'Female') {
-                return `'${title}' commitment done by ${creatorName}. Check progress, join ${creatorName} or commit your resolution here (${window.location.href})`;
+                return `'${title}' commitment done by ${creatorName}. Check progress, join ${creatorName} or commit your resolution here (${podUrl})`;
             } else if (gender === 'Male') {
-                return `'${title}' commitment done by ${creatorName}. Check his progress, join him or commit your resolution here (${window.location.href})`;
+                return `'${title}' commitment done by ${creatorName}. Check his progress, join him or commit your resolution here (${podUrl})`;
             } else {
-                return `'${title}' commitment done by ${creatorName}. Check progress, join ${creatorName} or commit your resolution here (${window.location.href})`;
+                return `'${title}' commitment done by ${creatorName}. Check progress, join ${creatorName} or commit your resolution here (${podUrl})`;
             }
         }
 
-        function copyShareText(title, creatorName, creatorId) {
-            const text = getShareString(title, creatorName, creatorId);
+        function copyShareText(title, creatorName, creatorId, podId) {
+            const text = getShareString(title, creatorName, creatorId, podId);
             navigator.clipboard.writeText(text);
             alert('Formatted share text copied to clipboard!');
         }
